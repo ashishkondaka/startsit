@@ -143,6 +143,8 @@ def training_phase(text):
             flat[prefix.rstrip(".")] = o
     walk(js)
     leaf = {k.split(".")[-1]: v for k, v in flat.items()}
+    if leaf.get("error"):                      # Unsloth sets "error" to a message when a run fails
+        return "failed"
     for k in ("is_training", "is_running", "training", "running", "active", "is_training_running"):
         if isinstance(leaf.get(k), bool):
             if leaf[k]:
@@ -179,10 +181,13 @@ def train(through_week):
     try:
         reply = api("POST", "/api/train/start", cfg)
         log(f"training started ({project}): {reply[:300]}")
-        seen_running, t0, last = False, time.time(), ""
+        seen_running, t0, last, run_id = False, time.time(), "", None
+        find_run = re.compile(re.escape(project) + r"_(\d{9,})")
         time.sleep(120)
         while time.time() - t0 < MAX_TRAIN_HOURS * 3600:
             last = api("GET", "/api/train/status")
+            m = find_run.search(last)          # details.output_dir names the run while it is going; remember it
+            run_id = m.group(1) if m else run_id
             phase = training_phase(last)
             if phase == "running":
                 seen_running = True
@@ -199,12 +204,11 @@ def train(through_week):
     finally:
         LOCK.unlink(missing_ok=True)
 
-    m = re.search(re.escape(project) + r"_(\d{9,})", last)
-    if not m:
+    if not run_id:
         raise RuntimeError("Training finished but Unsloth's status doesn't name the new run, so I can't test it. "
                            f"Status was: {last[:800]}")
     base = cfg["model_name"].replace("/", "_")
-    return f"clef-ft:{base}__project-{project}_{m.group(1)}"
+    return f"clef-ft:{base}__project-{project}_{run_id}"
 
 
 # ------------------------------------------------------------------ steps 4-5: test, then switch or keep
