@@ -1,0 +1,39 @@
+name: Weekly cards and projections
+
+on:
+  schedule:
+    # times are UTC (ET + 5h)
+    - cron: "0 15 * * 2"   # Tue 10am ET: after Monday night, plan the next week
+    - cron: "0 15 * * 4"   # Thu 10am ET: midweek injury reports
+    - cron: "0 23 * * 6"   # Sat 6pm ET: final injury designations
+    - cron: "0 14 * * 0"   # Sun 9am ET: last refresh before kickoff
+  workflow_dispatch:
+    inputs:
+      week:
+        description: "Override NFL week (optional)"
+        required: false
+
+concurrency:
+  group: weekly-job
+  cancel-in-progress: false
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: pipeline/requirements.txt
+      - run: pip install -r pipeline/requirements.txt
+      - name: Build projections and player cards
+        working-directory: pipeline
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
+          WEEK: ${{ github.event.inputs.week }}
+          SEASON: ${{ github.event.inputs.week && '2026' || '' }}
+        run: python weekly_job.py

@@ -1,0 +1,134 @@
+-- startsit: weekly fantasy start/sit + free-agent recommendations
+-- Writers (GitHub Actions job, laptop worker) use the secret key and bypass RLS.
+-- The website uses the publishable key: read-only on public tables, plus track_user().
+
+create table public.tracked_users (
+  username        text primary key check (username ~ '^[a-z0-9_.-]{1,40}$'),
+  sleeper_user_id text not null check (sleeper_user_id ~ '^[0-9]{1,25}$'),
+  added_at        timestamptz not null default now(),
+  last_seen       timestamptz not null default now()
+);
+
+create table public.projections (
+  season        int  not null,
+  week          int  not null,
+  sleeper_id    text not null,
+  name          text,
+  position      text,
+  team          text,
+  opponent      text,
+  injury_status text,
+  stats         jsonb not null,
+  pts_ppr       real,
+  pts_half_ppr  real,
+  pts_std       real,
+  updated_at    timestamptz not null default now(),
+  primary key (season, week, sleeper_id)
+);
+
+create table public.players (
+  sleeper_id    text primary key,
+  name          text not null,
+  position      text,
+  team          text,
+  injury_status text,
+  search_rank   int,
+  updated_at    timestamptz not null default now()
+);
+
+create table public.cards (
+  season        int  not null,
+  week          int  not null,
+  sleeper_id    text not null,
+  gsis_id       text,
+  name          text,
+  position      text,
+  team          text,
+  opp           text,
+  kickoff       timestamptz,
+  injury_status text,
+  state         text not null,
+  state_hash    text not null,
+  built_at      timestamptz not null default now(),
+  primary key (season, week, sleeper_id)
+);
+
+create table public.predictions (
+  season       int  not null,
+  week         int  not null,
+  sleeper_id   text not null,
+  state_hash   text not null,
+  model        text,
+  p_start      real not null check (p_start between 0 and 1),
+  tier         real,
+  predicted_at timestamptz not null default now(),
+  primary key (season, week, sleeper_id),
+  foreign key (season, week, sleeper_id) references public.cards on delete cascade
+);
+
+-- cards that have no prediction yet, or whose card changed (new injury news etc.) since it was scored
+create view public.pending_cards with (security_invoker = true) as
+select c.season, c.week, c.sleeper_id, c.name, c.state, c.state_hash, c.kickoff
+from public.cards c
+left join public.predictions p using (season, week, sleeper_id)
+where p.state_hash is distinct from c.state_hash;
+
+create table public.job_runs (
+  id          bigint generated always as identity primary key,
+  kind        text not null,
+  season      int,
+  week        int,
+  started_at  timestamptz not null default now(),
+  finished_at timestamptz,
+  ok          boolean,
+  cards       int,
+  projections int,
+  message     text
+);
+
+create table public.worker_status (
+  worker      text primary key,
+  model       text,
+  last_seen   timestamptz not null default now(),
+  last_scored int,
+  message     text
+);
+
+create index cards_week_idx on public.cards (season, week);
+create index projections_week_idx on public.projections (season, week);
+create index predictions_week_idx on public.predictions (season, week);
+
+alter table public.tracked_users enable row level security;
+alter table public.projections   enable row level security;
+alter table public.players       enable row level security;
+alter table public.cards         enable row level security;
+alter table public.predictions   enable row level security;
+alter table public.job_runs      enable row level security;
+alter table public.worker_status enable row level security;
+
+create policy "public read" on public.projections   for select to anon, authenticated using (true);
+create policy "public read" on public.players       for select to anon, authenticated using (true);
+create policy "public read" on public.cards         for select to anon, authenticated using (true);
+create policy "public read" on public.predictions   for select to anon, authenticated using (true);
+create policy "public read" on public.job_runs      for select to anon, authenticated using (true);
+create policy "public read" on public.worker_status for select to anon, authenticated using (true);
+-- tracked_users: no direct access for the website; it registers usernames only through track_user()
+
+create or replace function public.track_user(p_username text, p_user_id text)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  if lower(p_username) !~ '^[a-z0-9_.-]{1,40}$' or p_user_id !~ '^[0-9]{1,25}$' then
+    raise exception 'invalid Sleeper user';
+  end if;
+  insert into public.tracked_users (username, sleeper_user_id)
+  values (lower(p_username), p_user_id)
+  on conflict (username) do update set last_seen = now(), sleeper_user_id = excluded.sleeper_user_id;
+end;
+$$;
+
+revoke all on function public.track_user(text, text) from public;
+grant execute on function public.track_user(text, text) to anon, authenticated;

@@ -1,0 +1,10 @@
+__pycache__/
+*.pyc
+.venv/
+worker/worker.log
+.DS_Store
+.env*
+!.env.example
+training/raw_*.parquet
+training/built*.parquet
+training/*.jsonl

@@ -1,0 +1,58 @@
+"""Shared player-card text so training and live cards match exactly."""
+import pandas as pd
+
+def f(x, d=1, pct=False):
+    if pd.isna(x):
+        return "n/a"
+    return f"{x*100:.0f}%" if pct else f"{x:.{d}f}"
+
+def ordinal(n):
+    n = int(n); return f"{n}{'th' if 11 <= n % 100 <= 13 else {1:'st',2:'nd',3:'rd'}.get(n % 10, 'th')}"
+
+def make_text(x):
+    pos = x.position
+    lines = [f"Player: {x.full_name} ({pos}, {x.team}) | {x.season} Week {x.week} | Scoring: PPR, 12-team league"]
+    loc = "home" if x.is_home else "away"
+    m = f"Matchup: {'vs' if x.is_home else '@'} {x.opp} ({loc})."
+    if pd.notna(x.team_spread):
+        m += (f" Team favored by {abs(x.team_spread):.1f}" if x.team_spread > 0 else
+              f" Team underdog by {abs(x.team_spread):.1f}" if x.team_spread < 0 else " Pick'em")
+        m += f"; implied team total {x.implied:.1f} (game total {x.total_line:.1f})."
+    lines.append(m)
+    if pd.notna(x.dvp_rank):
+        lines.append(f"Opponent defense: allows {x.allowed_std:.1f} PPR/g to {pos}s, {ordinal(x.dvp_rank)}-most of {int(x.n_def)} teams (season to date).")
+    else:
+        lines.append("Opponent defense: no season-to-date data yet.")
+    if pd.notna(x.l4_ppg):
+        form = f"Recent form: {f(x.l4_ppg)} PPR/g last 4 games (last game {f(x.last_ppr)}); season {f(x.szn_ppg)} PPR/g over {int(x.games_prior)} game{"s" if x.games_prior != 1 else ""}"
+        if x.weeks_since_game and x.weeks_since_game > 1:
+            form += f"; returning after missing {int(x.weeks_since_game) - 1} game(s)"
+    else:
+        form = "Recent form: no games yet this season"
+    if pd.notna(x.prev_szn_ppg):
+        form += f"; {x.season - 1}: {f(x.prev_szn_ppg)} PPR/g"
+    lines.append(form + ".")
+    if pd.notna(x.l4_ppg):
+        if pos == "QB":
+            u = f"Usage (last 3): {f(x.l3_attempts)} pass att/g, {f(x.l3_passing_yards,0)} pass yds/g, {f(x.l3_carries)} rush att/g, {f(x.l3_rushing_yards,0)} rush yds/g."
+        elif pos == "RB":
+            u = f"Usage (last 3): {f(x.l3_offense_pct, pct=True)} snaps, {f(x.l3_carries)} carries/g, {f(x.l3_targets)} targets/g, {f(x.l3_rushing_yards,0)} rush yds/g."
+        else:
+            u = (f"Usage (last 3): {f(x.l3_offense_pct, pct=True)} snaps, {f(x.l3_targets)} targets/g, "
+                 f"target share {f(x.l3_target_share, pct=True)}, air-yards share {f(x.l3_air_yards_share, pct=True)}.")
+        lines.append(u)
+    if isinstance(x.report_status, str):
+        inj_txt = f"Injury report: {x.report_status}"
+        if isinstance(x.report_primary_injury, str): inj_txt += f" ({x.report_primary_injury.lower()})"
+        if isinstance(x.practice_status, str) and x.practice_status.strip():
+            inj_txt += f"; practice: {x.practice_status.replace(' in Practice','').replace(' In Practice','')}"
+        lines.append(inj_txt + ".")
+    elif isinstance(x.practice_status, str) and x.practice_status.strip():
+        lines.append(f"Injury report: no game status; practice: {x.practice_status.replace(' in Practice','')}.")
+    else:
+        lines.append("Injury report: not listed.")
+    if isinstance(x.team_news, str) and x.team_news:
+        lines.append(f"Team news: teammates ruled out or doubtful: {x.team_news}.")
+    lines.append(f"Decision: start or sit this {pos} this week?")
+    return "\n".join(lines)
+

@@ -1,0 +1,56 @@
+import { readFileSync } from "node:fs";
+import assert from "node:assert/strict";
+import { leaguePoints, bestLineup, pickups, startingSlots, startSitMoves, type Player } from "../lib/lineup.ts";
+
+const fx = JSON.parse(readFileSync(new URL("./fixtures/league_ppr_wk14.json", import.meta.url), "utf8"));
+const byId = new Map<string, any>(fx.projections.map((p: any) => [p.id, p]));
+// stand-in for Sleeper's overall rank: projection order; unprojected (bye/injured) players treated as valuable
+const rankOf = new Map<string, number>(fx.projections.map((p: any, i: number) => [p.id, i + 1]));
+const toPlayer = (id: string): Player => {
+  const p = byId.get(id);
+  return { id, name: p?.name ?? id, pos: p?.pos ?? (/^[A-Z]{2,3}$/.test(id) ? "DEF" : "?"), team: p?.team ?? null, opp: p?.opp ?? null,
+    injury: p?.injury ?? null, proj: p ? leaguePoints(p.stats, fx.scoring) : 0, pStart: null, tier: null, started: false, rank: rankOf.get(id) ?? 50 };
+};
+
+// 1. scoring matches Sleeper's PPR totals for skill players
+let maxDiff = 0;
+for (const p of fx.projections.filter((p: any) => ["QB", "RB", "WR", "TE"].includes(p.pos) && p.stats.pts_ppr > 5)) {
+  maxDiff = Math.max(maxDiff, Math.abs(leaguePoints(p.stats, fx.scoring) - p.stats.pts_ppr));
+}
+console.log("max scoring diff vs Sleeper pts_ppr:", maxDiff.toFixed(2));
+assert.ok(maxDiff < 2.5);
+
+// 2. lineup
+const slots = startingSlots(fx.roster_positions);
+const roster = fx.rosters[fx.mine_index].map(toPlayer);
+const current = slots.map((slot: string, i: number) => ({ index: i, slot, player: roster.find((p: Player) => p.id === fx.my_starters[i]) ?? null }));
+const best = bestLineup(slots, roster);
+const curTotal = current.reduce((t: number, s: any) => t + (s.player?.proj ?? 0), 0);
+console.log("\nCurrent lineup:", curTotal.toFixed(1), "pts");
+for (const s of best.lineup) console.log(`  ${s.slot.padEnd(5)} ${(s.player?.name ?? "-").padEnd(22)} ${s.player?.pos ?? ""} ${s.player?.proj.toFixed(1) ?? ""}`);
+console.log("Best lineup:", best.total.toFixed(1), "pts");
+assert.ok(best.total >= curTotal - 0.01, "best lineup should never be worse than current");
+const moves = startSitMoves(current, best.lineup);
+console.log("Start:", moves.start.map((p) => p.name), "Sit:", moves.sit.map((p) => p.name));
+
+// 3. eligibility respected
+for (const s of best.lineup) if (s.player) assert.ok({ QB: ["QB"], RB: ["RB"], WR: ["WR"], TE: ["TE"], K: ["K"], DEF: ["DEF"], FLEX: ["RB", "WR", "TE"] }[s.slot as "QB"]!.includes(s.player.pos), `${s.player.name} in ${s.slot}`);
+
+// 4. free agents
+const rostered = new Set<string>(fx.rosters.flat());
+const fas = fx.projections.filter((p: any) => !rostered.has(p.id)).map((p: any) => toPlayer(p.id));
+const recs = pickups({ slots, roster, reserveIds: new Set(fx.my_reserve), freeAgents: fas, locked: new Map(), rosterSize: fx.roster_positions.length });
+console.log("\nPickups:");
+for (const r of recs) console.log(`  +${r.gain.toFixed(1)}  add ${r.add.name} (${r.add.pos} ${r.add.proj.toFixed(1)})  drop ${r.drop?.name ?? "-"} (${r.drop?.proj.toFixed(1)}, rank ${r.drop?.rank})  replaces ${r.replaces?.name ?? "-"} ${r.dropNote ?? ""}`);
+for (const r of recs) {
+  assert.ok(!rostered.has(r.add.id), "pickup must be a free agent");
+  assert.ok(r.drop && roster.some((p: Player) => p.id === r.drop!.id), "drop must be on my roster");
+  if (r.drop!.proj === 0) assert.notEqual(r.drop!.rank, 50, "never drop a valuable player just because he's on bye");
+  const after = bestLineup(slots, [...roster.filter((p: Player) => p.id !== r.drop!.id), r.add]);
+  assert.ok(Math.abs(after.total - r.newTotal) < 0.01, "dropping the suggested player must not lower the new lineup");
+}
+// 5. locked starter stays put
+const locked = new Map([[0, roster.find((p: Player) => p.id === fx.my_starters[0])!]]);
+const withLock = bestLineup(slots, roster, locked);
+assert.equal(withLock.lineup[0].player?.id, fx.my_starters[0]);
+console.log("\nall checks passed");

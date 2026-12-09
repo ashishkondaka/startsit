@@ -1,0 +1,118 @@
+"""Laptop worker: score pending player cards with the local decision model and save the results.
+
+Runs on your Mac (launchd starts it every 10 minutes; see install.sh). Each run:
+  1. reports a heartbeat so the website can show whether the model is online
+  2. pulls cards that have no prediction yet, or whose card changed since it was scored
+  3. sends each to Unsloth's Decision API and writes P(START) and tier back to Supabase
+If Unsloth isn't serving, it records that and exits quietly; the cards wait for the next run.
+
+Secrets come from the macOS Keychain (install.sh saves them) or the environment:
+  SUPABASE_URL, SUPABASE_SECRET_KEY, UNSLOTH_API_KEY (optional), MODEL (default "default").
+"""
+import argparse, json, os, platform, subprocess, sys, time, urllib.error, urllib.request
+from datetime import datetime, timezone
+
+from decision_api import decide, DecisionAPIError, DEFAULT_URL
+
+KEYCHAIN = {"SUPABASE_URL": "startsit-supabase-url", "SUPABASE_SECRET_KEY": "startsit-supabase-secret",
+            "UNSLOTH_API_KEY": "unsloth-decision-api"}
+
+
+def secret(name):
+    if os.environ.get(name):
+        return os.environ[name]
+    if platform.system() == "Darwin":
+        try:
+            return subprocess.run(["security", "find-generic-password", "-a", os.environ.get("USER", ""), "-s", KEYCHAIN[name], "-w"],
+                                  capture_output=True, text=True, check=True).stdout.strip()
+        except subprocess.CalledProcessError:
+            return None
+    return None
+
+
+class Supabase:
+    def __init__(self, url, key):
+        self.url, self.key = url.rstrip("/"), key
+
+    def req(self, method, path, body=None, params="", prefer=None):
+        h = {"apikey": self.key, "Authorization": f"Bearer {self.key}", "Content-Type": "application/json"}
+        if prefer:
+            h["Prefer"] = prefer
+        data = json.dumps(body).encode() if body is not None else None
+        r = urllib.request.Request(f"{self.url}/rest/v1/{path}{params}", data=data, headers=h, method=method)
+        try:
+            with urllib.request.urlopen(r, timeout=60) as resp:
+                t = resp.read().decode()
+                return json.loads(t) if t else None
+        except urllib.error.HTTPError as e:
+            raise RuntimeError(f"Supabase {e.code}: {e.read().decode(errors='replace')[:300]}") from None
+
+    def upsert(self, table, rows, on):
+        return self.req("POST", table, rows, f"?on_conflict={on}", "resolution=merge-duplicates,return=minimal")
+
+
+def log(msg):
+    print(f"[{datetime.now():%Y-%m-%d %H:%M:%S}] {msg}", flush=True)
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--limit", type=int, default=1000, help="max cards per run")
+    ap.add_argument("--include-started", action="store_true", help="also score games that already kicked off")
+    args = ap.parse_args()
+
+    url, key = secret("SUPABASE_URL"), secret("SUPABASE_SECRET_KEY")
+    if not url or not key:
+        sys.exit("Missing Supabase settings. Run: bash install.sh")
+    db = Supabase(url, key)
+    model = os.environ.get("MODEL", "default")
+    unsloth_key = secret("UNSLOTH_API_KEY")
+    worker_name = platform.node() or "laptop"
+
+    def heartbeat(message, scored=None):
+        try:
+            db.upsert("worker_status", [{"worker": worker_name, "model": model, "last_seen": datetime.now(timezone.utc).isoformat(),
+                                         "last_scored": scored, "message": message}], "worker")
+        except Exception as e:
+            log(f"heartbeat failed: {e}")
+
+    params = "?select=season,week,sleeper_id,name,state,state_hash,kickoff&order=kickoff.asc"
+    if not args.include_started:
+        params += f"&kickoff=gt.{datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')}"
+    pending = db.req("GET", "pending_cards", params=params + f"&limit={args.limit}") or []
+    if not pending:
+        heartbeat("idle: nothing to score", 0)
+        log("nothing to score")
+        return
+
+    log(f"{len(pending)} cards to score with model '{model}'")
+    done, t0, batch = 0, time.time(), []
+    for c in pending:
+        try:
+            p, tier = decide(c["state"], model=model, key=unsloth_key)
+        except DecisionAPIError as e:
+            reason = {0: "Unsloth isn't running or Decision API is off", 401: "Unsloth rejected the API key",
+                      409: "another model is loaded in Unsloth"}.get(e.code, str(e))
+            if batch:
+                db.upsert("predictions", batch, "season,week,sleeper_id")
+                done += len(batch)
+            heartbeat(f"waiting: {reason}", done)
+            log(f"stopped after {done}: {reason}")
+            return
+        batch.append({"season": c["season"], "week": c["week"], "sleeper_id": c["sleeper_id"], "state_hash": c["state_hash"],
+                      "model": model, "p_start": round(p, 4), "tier": None if tier is None else round(tier, 3),
+                      "predicted_at": datetime.now(timezone.utc).isoformat()})
+        if len(batch) >= 25:
+            db.upsert("predictions", batch, "season,week,sleeper_id")
+            done += len(batch)
+            batch = []
+            heartbeat(f"scoring: {done}/{len(pending)}", done)
+    if batch:
+        db.upsert("predictions", batch, "season,week,sleeper_id")
+        done += len(batch)
+    heartbeat(f"idle: scored {done} cards in {time.time() - t0:.0f}s", done)
+    log(f"scored {done} cards in {time.time() - t0:.0f}s")
+
+
+if __name__ == "__main__":
+    main()
