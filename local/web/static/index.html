@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="light dark">
+  <title>Start/Sit</title>
+  <link rel="icon" href="/icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/app.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+
+  <header class="top">
+    <div class="wrap top-row">
+      <div class="brand" aria-label="Start/Sit">
+        <span class="mark" aria-hidden="true"></span>
+        <span>Start<span class="slash">/</span>Sit</span>
+      </div>
+      <div id="account" class="account" hidden></div>
+    </div>
+  </header>
+
+  <main id="main" class="wrap" tabindex="-1">
+    <!-- Sign in -->
+    <section id="view-signin" class="signin" hidden>
+      <h1>Set your best lineup<br>in one click.</h1>
+      <p class="lede">Connect your Sleeper team and let the start/sit model pick every slot, from your bench and from the players still available in your league.</p>
+      <form id="signin-form" class="signin-form" novalidate>
+        <label for="username">Sleeper username</label>
+        <div class="field-row">
+          <input id="username" name="username" type="text" inputmode="text" autocomplete="username"
+                 autocapitalize="none" autocorrect="off" spellcheck="false" maxlength="40"
+                 placeholder="yourname" required aria-describedby="signin-help signin-error">
+          <button id="signin-button" class="btn primary" type="submit">Continue</button>
+        </div>
+        <p id="signin-error" class="error" role="alert" hidden></p>
+        <p id="signin-help" class="help">No password needed. Sleeper doesn't offer sign-in for other apps; its public data is read-only and looked up by username, so this site can see your lineup but can never change it.</p>
+      </form>
+    </section>
+
+    <!-- Team -->
+    <section id="view-team" hidden>
+      <nav id="leagues" class="leagues" aria-label="Your leagues"></nav>
+      <div id="team"></div>
+    </section>
+  </main>
+
+  <footer class="wrap foot">
+    <p>Picks come from a start/sit model trained on NFL data; lineups come from Sleeper's public API. Read-only: it can't change your team.</p>
+  </footer>
+
+  <script src="/app.js" defer></script>
+</body>
+</html>

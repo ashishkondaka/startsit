@@ -5,6 +5,18 @@ worker/worker.log
 .DS_Store
 .env*
 !.env.example
-training/raw_*.parquet
-training/built*.parquet
-training/*.jsonl
+
+# local toolkit: data, models, settings and build output stay on the Mac
+local/config.env*
+local/.venv/
+local/raw_*.parquet
+local/built*.parquet
+local/*.jsonl
+local/*.pkl
+local/startsit_*.csv
+local/eval_*predictions*.csv
+local/web/.cache/
+local/web/hosted/data/
+local/deploy/vercel/
+local/deploy/space/
+local/backup*/

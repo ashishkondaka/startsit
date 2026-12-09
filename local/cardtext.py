@@ -4,6 +4,7 @@ import pandas as pd
 def f(x, d=1, pct=False):
     if pd.isna(x):
         return "n/a"
+    x = round(float(x), 6)  # drop float noise so 14.65 rounds the same way in training and live
     return f"{x*100:.0f}%" if pct else f"{x:.{d}f}"
 
 def ordinal(n):
@@ -41,6 +42,9 @@ def make_text(x):
             u = (f"Usage (last 3): {f(x.l3_offense_pct, pct=True)} snaps, {f(x.l3_targets)} targets/g, "
                  f"target share {f(x.l3_target_share, pct=True)}, air-yards share {f(x.l3_air_yards_share, pct=True)}.")
         lines.append(u)
+        # expected points from usage, and red-zone work (targets + carries + pass attempts inside the 20 / 10)
+        lines.append(f"Opportunity (last 3): {f(x.l3_xfp)} expected PPR/g from usage; "
+                     f"{f(x.l3_rz_opps)} red-zone plays/g ({f(x.l3_i10_opps)} inside the 10).")
     if isinstance(x.report_status, str):
         inj_txt = f"Injury report: {x.report_status}"
         if isinstance(x.report_primary_injury, str): inj_txt += f" ({x.report_primary_injury.lower()})"

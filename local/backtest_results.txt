@@ -1,0 +1,28 @@
+
+8799 test players across 4 folds
+
+            acc 2023  acc 2024  acc 2025  acc 2026 wk9+  acc all  AUC all
+config                                                                   
+baseline        62.0      64.0      62.8           63.3     63.0     65.9
+old             66.4      66.2      64.4           67.6     65.8     72.3
+new             65.9      66.0      64.5           69.6     65.8     72.6
++adjusted       66.2      66.0      64.0           67.6     65.6     72.4
++trend          65.0      66.1      64.4           67.6     65.3     72.4
++teammates      65.9      66.1      64.3           67.3     65.6     72.3
++depth          66.4      65.6      63.8           69.0     65.5     72.5
++weather        66.1      66.2      64.4           66.3     65.6     72.2
+-adjusted       66.2      66.3      64.4           68.3     65.8     72.6
+-trend          66.3      66.5      64.3           67.6     65.8     72.6
+-teammates      66.3      65.9      65.0           69.0     66.0     72.6
+-depth          66.1      66.0      64.8           69.0     65.8     72.4
+-weather        65.9      66.4      64.7           68.0     65.8     72.7
+
+Paired tests over all test players:
+          new vs old         ranked: new right 419, old right 421 (McNemar p=0.945) | AUC diff +0.0035 [95% CI -0.0006, +0.0076]
+    +adjusted vs old         ranked: +adjusted right 163, old right 183 (McNemar p=0.282) | AUC diff +0.0010 [95% CI -0.0005, +0.0026]
+       +trend vs old         ranked: +trend right 271, old right 309 (McNemar p=0.115) | AUC diff +0.0010 [95% CI -0.0017, +0.0039]
+   +teammates vs old         ranked: +teammates right 140, old right 158 (McNemar p=0.297) | AUC diff +0.0002 [95% CI -0.0011, +0.0014]
+       +depth vs old         ranked: +depth right 237, old right 259 (McNemar p=0.323) | AUC diff +0.0020 [95% CI -0.0009, +0.0049]
+     +weather vs old         ranked: +weather right 225, old right 241 (McNemar p=0.459) | AUC diff -0.0005 [95% CI -0.0027, +0.0015]
+
+[exited with code 0]

@@ -10,5 +10,7 @@ except Exception as e: print('inj2026 fail',e)
 out['sched']=nfl.load_schedules(S)
 out['ros']=nfl.load_rosters_weekly(S)
 out['players']=nfl.load_players()
+out['ffopp']=nfl.load_ff_opportunity(S)
+out['pbp']=nfl.load_pbp(S).select(['season','week','season_type','posteam','yardline_100','play_type','rusher_player_id','receiver_player_id','passer_player_id','two_point_attempt'])
 for k,v in out.items():
     v.write_parquet(f'raw_{k}.parquet'); print(k,v.shape)

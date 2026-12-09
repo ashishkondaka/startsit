@@ -3,7 +3,7 @@ import json, os, urllib.error, urllib.request
 
 DEFAULT_URL = os.environ.get("UNSLOTH_URL", "http://localhost:8888/v1/systemone")
 
-# Must match the questions the model was trained with (training/export.py).
+# Must match the questions the model was trained with (local/export.py).
 QUESTIONS = {
     "decision": {
         "type": "choice",

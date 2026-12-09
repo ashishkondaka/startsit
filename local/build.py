@@ -14,10 +14,16 @@ import polars as pl
 import pandas as pd
 import numpy as np
 
+from extra import EXTRA, add_to_stats
+import features2 as f2
+
 SKILL = ["QB", "RB", "WR", "TE"]
 CUTOFF = {"QB": 12, "RB": 24, "WR": 24, "TE": 12}      # weekly finish that counts as a "start"
 MIN_PPG = {"QB": 12.0, "RB": 7.0, "WR": 7.0, "TE": 5.5}  # only players a manager would actually weigh
 EVAL_SEASON = 2026
+EVAL_FROM_WEEK = 9   # 2026 weeks before this are trained on; this week onward is held out for testing
+USAGE_COLS = ["targets", "carries", "attempts", "target_share", "air_yards_share", "offense_pct",
+              "rushing_yards", "passing_yards"] + EXTRA + ["adj_ppr"]
 
 stats = pl.read_parquet("raw_stats.parquet").to_pandas()
 snaps = pl.read_parquet("raw_snaps.parquet").to_pandas()
@@ -25,6 +31,8 @@ inj = pl.read_parquet("raw_inj.parquet").to_pandas()
 sched = pl.read_parquet("raw_sched.parquet").to_pandas()
 ros = pl.read_parquet("raw_ros.parquet").to_pandas()
 players = pl.read_parquet("raw_players.parquet").to_pandas()
+ffopp = pl.read_parquet("raw_ffopp.parquet").to_pandas()
+pbp = pl.read_parquet("raw_pbp.parquet").to_pandas()
 
 # ---------------------------------------------------------------- game logs
 st = stats[(stats.season_type == "REG") & stats.position.isin(SKILL)].copy()
@@ -44,6 +52,8 @@ sn = snaps[snaps.game_type == "REG"].copy()
 sn["gsis_id"] = sn.pfr_player_id.map(pfr2gsis)
 sn = sn.dropna(subset=["gsis_id"]).groupby(["gsis_id", "season", "week"], as_index=False).offense_pct.max()
 st = st.merge(sn, on=["gsis_id", "season", "week"], how="left")
+st = add_to_stats(st, ffopp, pbp)  # expected points, red-zone and inside-10 opportunities per game
+st = f2.add_adjusted_points(st)    # points scaled by opponent generosity (features2.py)
 
 # weekly positional finish -> label source
 st["pos_rank"] = st.groupby(["season", "week", "position"]).ppr.rank(ascending=False, method="first")
@@ -57,7 +67,7 @@ st["l4_ppg"] = prior_roll("ppr", 4)
 st["last_ppr"] = g.ppr.shift(1)
 st["szn_ppg"] = g.ppr.transform(lambda s: s.shift(1).expanding().mean())
 st["games_prior"] = g.cumcount()
-for col in ["targets", "carries", "attempts", "target_share", "air_yards_share", "offense_pct", "rushing_yards", "passing_yards"]:
+for col in USAGE_COLS:
     st[f"l3_{col}"] = prior_roll(col, 3)
 # post-game snapshot of each player's form after each game, to roll forward to the next week he's on a roster
 feat_cols = ["l4_ppg", "last_ppr", "szn_ppg", "games_prior"] + [c for c in st.columns if c.startswith("l3_")]
@@ -68,9 +78,15 @@ st["post_szn"] = g.ppr.transform(lambda s: s.expanding().mean())
 st["post_games"] = g.cumcount() + 1
 st["post_last"] = st.ppr
 post_cols = {"post_l4": "l4_ppg", "post_szn": "szn_ppg", "post_games": "games_prior", "post_last": "last_ppr"}
-for col in ["targets", "carries", "attempts", "target_share", "air_yards_share", "offense_pct", "rushing_yards", "passing_yards"]:
+for col in USAGE_COLS:
     st[f"post_l3_{col}"] = g[col].transform(lambda s: s.rolling(3, min_periods=1).mean())
     post_cols[f"post_l3_{col}"] = f"l3_{col}"
+# usage trend: season to date and last game (features2.py)
+for col in f2.TREND:
+    st[f"post_szn_{col}"] = g[col].transform(lambda s: s.expanding().mean())
+    post_cols[f"post_szn_{col}"] = f"szn_{col}"
+    st[f"post_l1_{col}"] = st[col]
+    post_cols[f"post_l1_{col}"] = f"l1_{col}"
 
 prev_szn = st.groupby(["gsis_id", "season"], as_index=False).ppr.mean().rename(columns={"ppr": "prev_szn_ppg"})
 prev_szn["season"] += 1
@@ -139,6 +155,13 @@ cand = cand.merge(tm_news, on=["season", "week", "team"], how="left")
 cand["team_news"] = cand.apply(lambda x: "; ".join(t for t in str(x.team_news).split("; ") if not t.startswith(f"{x.full_name} ("))
                                if isinstance(x.team_news, str) else None, axis=1)
 
+# ---------------------------------------------------------------- gradient-boosting-only inputs (features2.py; not on the cards)
+cand = f2.teammate_vacancy(cand, ["season", "week", "team"])
+kick = f2.kickoffs(sched)
+depth = f2.depth_table(pd.read_parquet("raw_depth_weekly.parquet"), pd.read_parquet("raw_depth_daily.parquet"), kick)
+cand = cand.merge(depth, on=["season", "week", "team", "gsis_id", "position"], how="left")
+cand = cand.merge(f2.team_weather(sched, pd.read_parquet("raw_weather.parquet")), on=["season", "week", "team"], how="left")
+
 # ---------------------------------------------------------------- keep real decisions only
 cand = cand[cand.report_status != "Out"]                       # no decision: already ruled out
 cand["form_ppg"] = cand.l4_ppg.fillna(cand.prev_szn_ppg)
@@ -151,6 +174,6 @@ from cardtext import make_text
 
 cand = cand.sort_values(["season", "week", "position", "form_ppg"], ascending=[True, True, True, False]).reset_index(drop=True)
 cand["text"] = cand.apply(make_text, axis=1)
-cand["split"] = np.where(cand.season == EVAL_SEASON, "eval", "train")
+cand["split"] = np.where((cand.season == EVAL_SEASON) & (cand.week >= EVAL_FROM_WEEK), "eval", "train")
 cand.to_parquet("built.parquet")
 print(cand.shape, cand.label.value_counts(normalize=True).round(3).to_dict())
