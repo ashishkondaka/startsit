@@ -96,7 +96,8 @@ function names(ps: Player[]) {
 function ModelStatus({ board }: { board: Board }) {
   const w = board.status.worker;
   const mins = w ? Math.round((Date.now() - Date.parse(w.last_seen)) / 60000) : null;
-  const online = mins != null && mins <= 30 && !(w?.message ?? "").startsWith("waiting");
+  // the laptop worker checks in every 2 hours
+  const online = mins != null && mins <= 150 && !(w?.message ?? "").startsWith("waiting");
   const { scored, eligible } = board.modelCoverage;
   return (
     <div className="status">

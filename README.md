@@ -13,7 +13,7 @@ GitHub Actions (Tue/Thu/Sat/Sun) ──► Supabase ◄── Vercel website (an
 | Folder | What it is |
 |---|---|
 | `pipeline/` | Weekly cloud job: Sleeper projections, player names, model-ready cards (`weekly_job.py`) |
-| `worker/` | Laptop worker: scores pending cards with the local model every 10 minutes (`install.sh`) |
+| `worker/` | Laptop worker: scores pending cards with the local model every 2 hours (`install.sh`) |
 | `web/` | Next.js site: best lineup, start/sit moves, pickups that raise the projected score |
 | `supabase/schema.sql` | Tables, read-only public policies, `track_user()` |
 | `training/` | Scripts that built the training data (`pull.py`, `build.py`, `export.py`) |
