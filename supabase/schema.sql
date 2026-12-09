@@ -67,11 +67,6 @@ create table public.predictions (
 );
 
 -- cards that have no prediction yet, or whose card changed (new injury news etc.) since it was scored
-create view public.pending_cards with (security_invoker = true) as
-select c.season, c.week, c.sleeper_id, c.name, c.state, c.state_hash, c.kickoff
-from public.cards c
-left join public.predictions p using (season, week, sleeper_id)
-where p.state_hash is distinct from c.state_hash;
 
 create table public.job_runs (
   id          bigint generated always as identity primary key,
@@ -132,3 +127,13 @@ $$;
 
 revoke all on function public.track_user(text, text) from public;
 grant execute on function public.track_user(text, text) to anon, authenticated;
+
+-- Cards the laptop worker still has to score: new or changed since they were scored, or scored by a
+-- different model than the one the worker now uses (it writes its model to worker_status at the start of each run).
+create view public.pending_cards with (security_invoker = true) as
+select c.season, c.week, c.sleeper_id, c.name, c.state, c.state_hash, c.kickoff
+from public.cards c
+left join public.predictions p using (season, week, sleeper_id)
+where p.state_hash is distinct from c.state_hash
+   or p.model is distinct from coalesce(
+        (select w.model from public.worker_status w order by w.last_seen desc limit 1), p.model);

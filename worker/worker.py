@@ -7,9 +7,9 @@ Runs on your Mac (check.sh starts it when cards are waiting; launchd runs check.
 If Unsloth isn't serving, it records that and exits quietly; the cards wait for the next run.
 
 Secrets come from the macOS Keychain (install.sh saves them) or the environment:
-  SUPABASE_URL, SUPABASE_SECRET_KEY, UNSLOTH_API_KEY (optional), MODEL (default "default").
+  SUPABASE_URL, SUPABASE_SECRET_KEY, UNSLOTH_API_KEY (optional). The model comes from MODEL or config.env.
 """
-import argparse, json, os, platform, subprocess, sys, time, urllib.error, urllib.request
+import argparse, json, os, platform, re, subprocess, sys, time, urllib.error, urllib.request
 from datetime import datetime, timezone
 
 from decision_api import decide, DecisionAPIError, DEFAULT_URL
@@ -55,6 +55,24 @@ def log(msg):
     print(f"[{datetime.now():%Y-%m-%d %H:%M:%S}] {msg}", flush=True)
 
 
+def configured_model():
+    """The model to ask: $MODEL, else MODEL= in the start/sit config.env (the folder above, or local/), else
+    "default" (whichever run you last sent with Train > Use in Decision API in Unsloth Studio).
+    Reading config.env keeps the website on the same model as `bash startsit.sh`."""
+    if os.environ.get("MODEL"):
+        return os.environ["MODEL"]
+    here = os.path.dirname(os.path.abspath(__file__))
+    for rel in ("../config.env", "../local/config.env"):
+        try:
+            for line in open(os.path.join(here, rel)):
+                m = re.match(r'\s*MODEL\s*=\s*"?([^"#\s]+)"?', line)
+                if m:
+                    return m.group(1)
+        except OSError:
+            pass
+    return "default"
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--limit", type=int, default=1000, help="max cards per run")
@@ -65,7 +83,7 @@ def main():
     if not url or not key:
         sys.exit("Missing Supabase settings. Run: bash install.sh")
     db = Supabase(url, key)
-    model = os.environ.get("MODEL", "default")
+    model = configured_model()
     unsloth_key = secret("UNSLOTH_API_KEY")
     worker_name = platform.node() or "laptop"
 
@@ -75,6 +93,10 @@ def main():
                                          "last_scored": scored, "message": message}], "worker")
         except Exception as e:
             log(f"heartbeat failed: {e}")
+
+    # recorded first: pending_cards also lists cards scored by a different model than this one,
+    # so switching models rescores every upcoming game automatically
+    heartbeat("starting")
 
     params = "?select=season,week,sleeper_id,name,state,state_hash,kickoff&order=kickoff.asc"
     if not args.include_started:

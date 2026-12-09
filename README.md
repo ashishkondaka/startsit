@@ -136,7 +136,7 @@ reads both. If the laptop is off, the site still works; the model column just go
 | `cards` | season, week, sleeper_id | gsis_id, kickoff, injury, model-ready `state` text, `state_hash` |
 | `predictions` | season, week, sleeper_id (FK → cards) | `state_hash` scored, model, `p_start` (0–1), `tier` |
 | `job_runs`, `worker_status` | | Audit of cloud runs; laptop heartbeat and last message |
-| view `pending_cards` | | Cards with no prediction for their current `state_hash` (security_invoker) |
+| view `pending_cards` | | Cards with no prediction for their current `state_hash`, or scored by a model other than the worker's current one (security_invoker) |
 | fn `track_user(username, user_id)` | | SECURITY DEFINER upsert; the only write anon can make |
 
 RLS is on for every table; anon/authenticated get `select` on everything except `tracked_users`.
@@ -183,9 +183,12 @@ Last verified run (week 14): 3,229 projections, 3,242 players, 293 cards.
    `worker.py` only if both answer yes, or if the last run was over 110 minutes ago. Otherwise it exits.
 1. Read secrets from Keychain (`startsit-supabase-url`, `startsit-supabase-secret`, `unsloth-decision-api`).
 2. Fetch `pending_cards` whose kickoff is still ahead (`--include-started` to override).
-3. Call `POST localhost:8888/v1/systemone` per card with the two training questions
+3. Use the model named in `MODEL`, else `MODEL=` in `config.env` (the same setting `startsit.sh` uses, so the
+   site and the command line agree), else `default`. Record it in `worker_status` first: changing the model makes
+   every upcoming card pending again, so the switch rescores automatically.
+4. Call `POST localhost:8888/v1/systemone` per card with the two training questions
    (`decision`: START/SIT; `tier`: score 0–2); upsert predictions in batches of 25.
-4. Write a heartbeat to `worker_status`. Unsloth unreachable → heartbeat says so, exit 0.
+5. Write a heartbeat to `worker_status`. Unsloth unreachable → heartbeat says so, exit 0.
 
 Last verified pass: 293 cards in 62 s.
 
@@ -229,7 +232,8 @@ By position (train): QB 3,275 · RB 5,305 · WR 8,295 · TE 3,696. Only fully fi
 ### 10.3 Training (`local/train_v2.sh`, `train_v2_decision.json`)
 Unsloth Studio, Decision mode (`state` / `questions` / `gold`), base `unsloth/Qwen3.5-9B`, LoRA r=64 α=64 on all
 attention and MLP projections, 1 epoch, lr 1e-4, batch 8 × grad-accum 2, 3% warmup, max length 4096, on a MacBook
-Pro (MLX). "Use in Decision API" routes model id `default` to the chosen run.
+Pro (MLX). Production asks for the run by its id (`MODEL=clef-ft:…startsit-v2…` in `config.env`); the alias
+`default` points at whichever run was last sent with "Use in Decision API", which is easy to leave on an old run.
 
 ### 10.4 Results (held out, 596 players, 2026 weeks 9–12)
 Every method makes the same number of START calls per position and week, so accuracy is a fair head-to-head.
