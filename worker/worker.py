@@ -1,6 +1,6 @@
 """Laptop worker: score pending player cards with the local decision model and save the results.
 
-Runs on your Mac (launchd starts it every 2 hours; see install.sh). Each run:
+Runs on your Mac (check.sh starts it when cards are waiting; launchd runs check.sh every 15 minutes). Each run:
   1. reports a heartbeat so the website can show whether the model is online
   2. pulls cards that have no prediction yet, or whose card changed since it was scored
   3. sends each to Unsloth's Decision API and writes P(START) and tier back to Supabase

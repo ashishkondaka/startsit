@@ -2,11 +2,19 @@ name: Weekly cards and projections
 
 on:
   schedule:
-    # times are UTC (ET + 5h)
-    - cron: "0 15 * * 2"   # Tue 10am ET: after Monday night, plan the next week
-    - cron: "0 15 * * 4"   # Thu 10am ET: midweek injury reports
-    - cron: "0 23 * * 6"   # Sat 6pm ET: final injury designations
-    - cron: "0 14 * * 0"   # Sun 9am ET: last refresh before kickoff
+    # times are UTC; ET = UTC-5 in winter (UTC-4 during daylight time, so runs land an hour later in ET)
+    - cron: "0 15 * * *"    # every day 10am ET: new projections, practice reports, Monday/Thursday game days
+    - cron: "0 0 * * 1,2,5" # Sun, Mon, Thu 7pm ET: inactives for the night games
+    - cron: "0 22 * * 5"    # Fri 5pm ET: Friday injury report (game designations)
+    - cron: "0 23 * * 6"    # Sat 6pm ET: Saturday designations and roster moves
+    - cron: "45 16 * * 0"   # Sun 11:45am ET: inactives for the 1pm games
+    - cron: "15 20 * * 0"   # Sun 3:15pm ET: inactives for the late games
+  # rebuild right away when the card-building code changes, so live cards always match it
+  push:
+    branches: [main]
+    paths:
+      - "pipeline/**"
+      - ".github/workflows/weekly.yml"
   workflow_dispatch:
     inputs:
       week:

@@ -69,11 +69,14 @@ No accounts. Sleeper's public API is read-only, so a username is enough and the 
    - **Bench / IR** list and **model status** (online if the laptop reported in the last 150 minutes).
 
 ### 5.2 Weekly data refresh (cloud)
-GitHub Actions rebuilds projections, player names and model cards four times a week; see §8.
+GitHub Actions rebuilds projections, player names and model cards daily, before every game window, and whenever
+the card-building code changes; see §8.
 
 ### 5.3 Laptop scoring (local)
-A macOS LaunchAgent wakes every 2 hours, scores any new or changed cards through Unsloth Studio's Decision API,
-and writes predictions to Supabase. If Unsloth isn't serving, it records that and exits quietly.
+A macOS LaunchAgent runs a light check every 15 minutes (`worker/check.sh`: one request to Supabase, one to
+localhost). When new or changed cards are waiting and Unsloth is serving, it starts the worker, which scores them
+through Unsloth Studio's Decision API and writes predictions to Supabase. It also runs the worker at least every
+~2 hours to keep the site's status fresh. Nothing needs to be run by hand.
 
 ### 5.4 Local toolkit (owner only)
 `local/startsit.sh` runs the same ideas entirely on the Mac: command-line START/SIT calls, a local website, model
@@ -82,7 +85,7 @@ evaluation, gradient-boosting retraining and comparison. See §11.
 ## 6. Architecture
 
 ```
-                    ┌──────────────────────── GitHub Actions (Tue/Thu/Sat/Sun) ───────────────────────┐
+                    ┌──────────────── GitHub Actions (daily + before each game window) ──────────────┐
  Sleeper API ──────►│ pipeline/weekly_job.py                                                           │
  nflverse ─────────►│  projections ─ players ─ model cards (form, usage, opportunity, matchup, Vegas,  │
                     │  injuries)                                                                      │
@@ -159,8 +162,9 @@ Key teammates ruled Out/Doubtful are listed as team news.
 ### 8.1 Schedules
 | What | When (ET) | Notes |
 |---|---|---|
-| Cloud job | Tue 10:00, Thu 10:00, Sat 18:00, Sun 09:00 | `.github/workflows/weekly.yml`; also "Run workflow" with optional week |
-| Laptop worker | every 2 hours while the Mac is awake | `~/Library/LaunchAgents/com.startsit.worker.plist` |
+| Cloud job | daily 10:00; Thu/Sun/Mon 19:00 (night-game inactives); Fri 17:00; Sat 18:00; Sun 11:45 and 15:15 (inactives) | `.github/workflows/weekly.yml`; also on every push that changes `pipeline/` or the workflow, and "Run workflow" by hand with an optional week |
+| Laptop check | every 15 minutes while the Mac is awake | `~/Library/LaunchAgents/com.startsit.worker.plist` → `worker/check.sh` |
+| Laptop worker | when cards are pending and Unsloth answers, or ~2 h since the last run | `worker/worker.py`, started by the check |
 | Website | on demand | Reads Sleeper live; Supabase data as of the last job/worker run |
 
 ### 8.2 Cloud job steps (`pipeline/weekly_job.py`)
@@ -174,7 +178,9 @@ Key teammates ruled Out/Doubtful are listed as team news.
 
 Last verified run (week 14): 3,229 projections, 3,242 players, 293 cards.
 
-### 8.3 Worker steps (`worker/worker.py`)
+### 8.3 Worker steps (`worker/check.sh` → `worker/worker.py`)
+0. `check.sh` asks Supabase for one pending card with a future kickoff and pings `localhost:8888`. It starts
+   `worker.py` only if both answer yes, or if the last run was over 110 minutes ago. Otherwise it exits.
 1. Read secrets from Keychain (`startsit-supabase-url`, `startsit-supabase-secret`, `unsloth-decision-api`).
 2. Fetch `pending_cards` whose kickoff is still ahead (`--include-started` to override).
 3. Call `POST localhost:8888/v1/systemone` per card with the two training questions
@@ -184,10 +190,13 @@ Last verified run (week 14): 3,229 projections, 3,242 players, 293 cards.
 Last verified pass: 293 cards in 62 s.
 
 ### 8.4 Weekly runbook (owner)
-- Keep Unsloth Studio open with the Decision API serving (no Chat model loaded; 409 means one is).
-- After injury news, either wait for the next scheduled job or click **Actions → weekly → Run workflow**, then
-  `cd worker && bash install.sh run` to score right away.
-- `bash install.sh status` shows the LaunchAgent and the last log lines.
+Hands-off: the cloud job and the laptop check run on their own. The only requirement is that the Mac is awake
+with Unsloth Studio open and the Decision API serving (no Chat model loaded; 409 means one is). Cards built
+while the Mac sleeps are scored within 15 minutes of it waking.
+- Optional, for breaking news between runs: **Actions → weekly → Run workflow**; the laptop picks the new cards up
+  on its next check.
+- `bash install.sh run` scores immediately (including games already under way); `bash install.sh status` shows
+  the LaunchAgent and the last log lines.
 
 ## 9. Recommendation logic (`web/lib/lineup.ts`)
 
@@ -264,7 +273,7 @@ Run from the folder on the Mac (it creates `.venv`, stores the Unsloth key in Ke
    `SUPABASE_PUBLISHABLE_KEY`.
 4. **Mac:** install Unsloth Studio, train or import the model, click *Use in Decision API*, create an access token.
    Save the token with `cd local && bash startsit.sh key`, then `cd worker && bash install.sh` (asks once for the
-   Supabase URL and secret key, stores them in Keychain, installs the LaunchAgent) and `bash install.sh run` for a
+   Supabase URL and secret key, stores them in Keychain, installs the LaunchAgent that checks every 15 minutes) and `bash install.sh run` for a
    first pass (it also scores players whose game already started).
 5. Open the site, enter a Sleeper username.
 
@@ -278,7 +287,7 @@ Run from the folder on the Mac (it creates `.venv`, stores the Unsloth key in Ke
 
 ## 14. Costs
 
-Vercel Hobby, Supabase free tier, GitHub Actions free minutes (~4 runs × ~5 min a week): $0. The model runs on
+Vercel Hobby, Supabase free tier, GitHub Actions free minutes (~14 runs × ~2 min a week, well under the 2,000 free minutes a month): $0. The model runs on
 hardware the owner already has. Supabase free projects pause after a week without traffic; the cron keeps it busy
 in season.
 
@@ -286,8 +295,8 @@ in season.
 
 | Limitation | Impact | Mitigation |
 |---|---|---|
-| Model depends on the laptop being awake with Unsloth serving | Model column goes stale | Status badge on site; lineups never depend on it |
-| Data refresh is 4× a week, not live | Late injury news can lag | Manual "Run workflow" + `install.sh run` |
+| Model depends on the laptop being awake with Unsloth serving | Model column goes stale | 15-minute check catches up on wake; status badge on site; lineups never depend on it |
+| Data refresh is scheduled, not live | News between runs can lag by a few hours | Runs before every game window; "Run workflow" by hand |
 | Projections are Sleeper's | We inherit their misses | Model column as a second opinion |
 | Greedy lineup fill | Could miss an optimum with exotic slot rules | Fine for standard/superflex; tests cover a real league |
 | Model scores QB/RB/WR/TE only | No K/DEF confidence | Projections drive K/DEF streaming |
@@ -309,7 +318,7 @@ in season.
 |---|---|
 | `web/` | Next.js site: `app/` pages, `lib/lineup.ts` (math), `lib/data.ts` (Sleeper + Supabase), `lib/board.ts`, `test/` |
 | `pipeline/` | Cloud job: `weekly_job.py`, `cards.py`, `cardtext.py`, `extra.py`, `sleeper.py`, `db.py` |
-| `worker/` | Laptop worker: `worker.py`, `decision_api.py`, `install.sh` |
+| `worker/` | Laptop worker: `check.sh` (15-minute check), `worker.py`, `decision_api.py`, `install.sh` |
 | `supabase/schema.sql` | Tables, policies, view, `track_user()` |
 | `.github/workflows/weekly.yml` | Cloud schedule |
 | `local/` | Training data builders, evaluation, gradient boosting, local CLI and website, training config |

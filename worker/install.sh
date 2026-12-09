@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Install the start/sit laptop worker on macOS.
-#   bash install.sh            save secrets to Keychain and start the worker every 2 hours
+#   bash install.sh            save secrets to Keychain and start the worker: a light check every 15 minutes
+#                              scores new cards as soon as they appear (see check.sh)
 #   bash install.sh run        run one pass now, in this window
 #   bash install.sh status     show the worker's recent log
 #   bash install.sh uninstall  stop the worker
@@ -35,9 +36,9 @@ case "${1:-install}" in
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
   <key>Label</key><string>$LABEL</string>
-  <key>ProgramArguments</key><array><string>/usr/bin/python3</string><string>$DIR/worker.py</string></array>
+  <key>ProgramArguments</key><array><string>/bin/bash</string><string>$DIR/check.sh</string></array>
   <key>WorkingDirectory</key><string>$DIR</string>
-  <key>StartInterval</key><integer>7200</integer>
+  <key>StartInterval</key><integer>900</integer>
   <key>RunAtLoad</key><true/>
   <key>StandardOutPath</key><string>$LOG</string>
   <key>StandardErrorPath</key><string>$LOG</string>
@@ -45,7 +46,7 @@ case "${1:-install}" in
 EOF
     launchctl unload "$PLIST" 2>/dev/null || true
     launchctl load "$PLIST"
-    echo "Worker installed: it runs every 2 hours while you're logged in. Log: $LOG"
+    echo "Worker installed: it checks for new cards every 15 minutes while you're logged in and scores them when Unsloth is serving. Log: $LOG"
     ;;
   *) echo "usage: bash install.sh [install|run|status|uninstall]"; exit 1 ;;
 esac

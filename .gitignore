@@ -2,6 +2,7 @@ __pycache__/
 *.pyc
 .venv/
 worker/worker.log
+worker/.last_run
 .DS_Store
 .env*
 !.env.example
