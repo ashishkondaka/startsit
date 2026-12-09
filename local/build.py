@@ -15,13 +15,17 @@ import pandas as pd
 import numpy as np
 
 from extra import EXTRA, add_to_stats
+import os
+
 import features2 as f2
 
 SKILL = ["QB", "RB", "WR", "TE"]
 CUTOFF = {"QB": 12, "RB": 24, "WR": 24, "TE": 12}      # weekly finish that counts as a "start"
 MIN_PPG = {"QB": 12.0, "RB": 7.0, "WR": 7.0, "TE": 5.5}  # only players a manager would actually weigh
 EVAL_SEASON = 2026
-EVAL_FROM_WEEK = 9   # 2026 weeks before this are trained on; this week onward is held out for testing
+# 2026 weeks before this are trained on; this week onward is held out for testing.
+# retrain.py moves it forward each week (EVAL_FROM_WEEK env) so the held-out weeks are always the latest four.
+EVAL_FROM_WEEK = int(os.environ.get("EVAL_FROM_WEEK", 9))
 USAGE_COLS = ["targets", "carries", "attempts", "target_share", "air_yards_share", "offense_pct",
               "rushing_yards", "passing_yards"] + EXTRA + ["adj_ppr"]
 

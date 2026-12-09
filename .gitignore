@@ -21,3 +21,8 @@ local/web/hosted/data/
 local/deploy/vercel/
 local/deploy/space/
 local/backup*/
+local/retrain_state.json
+local/retrain.log
+local/retrain.out
+local/.training
+local/eval_auto_*.csv

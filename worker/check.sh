@@ -3,12 +3,18 @@
 #   - there are cards waiting for a score and Unsloth's Decision API is answering, or
 #   - the last full run was over 110 minutes ago (keeps the site's "model online" status fresh).
 # Otherwise it exits after one small request to Supabase and one to localhost: no Python, no model calls.
+# It does nothing at all while a fine-tuning run is in progress.
 set -u
 cd "$(dirname "$0")"
 STAMP=.last_run
 UNSLOTH_URL="${UNSLOTH_URL:-http://localhost:8888/v1/systemone}"
 
 kc() { security find-generic-password -a "$USER" -s "$1" -w 2>/dev/null; }
+
+# a fine-tuning run is using the Mac (local/retrain.py): leave Unsloth alone until it finishes
+for lock in ../.training ../local/.training; do
+  if [ -f "$lock" ] && [ $(( $(date +%s) - $(stat -f %m "$lock") )) -lt 61200 ]; then exit 0; fi
+done
 
 age=999999
 [ -f "$STAMP" ] && age=$(( $(date +%s) - $(stat -f %m "$STAMP") ))

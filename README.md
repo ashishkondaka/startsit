@@ -63,7 +63,8 @@ No accounts. Sleeper's public API is read-only, so a username is enough and the 
    - **Scoreboard:** current projected points vs best possible, and the gain.
    - **Moves:** "Start X over Y" lines, each with the point difference.
    - **Lineup table:** every slot (QB, RB, WR, TE, FLEX, SUPER_FLEX, K, DEF…), player, opponent, injury tag,
-     league-scored projection and the model's P(START). Locked players (game started) are marked.
+     league-scored projection and the model's chance of a starter-level week ("Unlikely 33%", "Toss-up 47%",
+     "Likely 54%"). Locked players (game started) are marked.
    - **Pickups:** up to 6 free agents whose addition raises the best lineup by at least 0.5 pts, with the drop
      suggestion, the gain, and a model note ("Model agrees" ≥ 0.50, "Model is skeptical" < 0.35).
    - **Bench / IR** list and **model status** (online if the laptop reported in the last 150 minutes).
@@ -78,7 +79,17 @@ localhost). When new or changed cards are waiting and Unsloth is serving, it sta
 through Unsloth Studio's Decision API and writes predictions to Supabase. It also runs the worker at least every
 ~2 hours to keep the site's status fresh. Nothing needs to be run by hand.
 
-### 5.4 Local toolkit (owner only)
+### 5.4 Weekly accuracy check
+Once a week's results are final, the cloud job compares the model's calls with what happened and stores the
+result. The league page shows the latest one: the model's share of correct start/sit calls next to Sleeper's
+projections alone, on the same players.
+
+### 5.5 Automatic retraining (local)
+A nightly check on the Mac (`local/retrain.sh install`) refreshes the labeled data and gradient boosting after
+every finished week, and fine-tunes a new model every 4 weeks. A new model replaces the current one only if it
+tests at least as well on weeks neither has seen; see §10.5.
+
+### 5.6 Local toolkit (owner only)
 `local/startsit.sh` runs the same ideas entirely on the Mac: command-line START/SIT calls, a local website, model
 evaluation, gradient-boosting retraining and comparison. See §11.
 
@@ -136,6 +147,8 @@ reads both. If the laptop is off, the site still works; the model column just go
 | `cards` | season, week, sleeper_id | gsis_id, kickoff, injury, model-ready `state` text, `state_hash` |
 | `predictions` | season, week, sleeper_id (FK → cards) | `state_hash` scored, model, `p_start` (0–1), `tier` |
 | `job_runs`, `worker_status` | | Audit of cloud runs; laptop heartbeat and last message |
+| `week_grades` | season, week | Players graded, real starters, correct calls by the model and by projections |
+| `graded_calls` | season, week, sleeper_id | Per player: P(START) and projection at grading time, real points and finish, each method's call |
 | view `pending_cards` | | Cards with no prediction for their current `state_hash`, or scored by a model other than the worker's current one (security_invoker) |
 | fn `track_user(username, user_id)` | | SECURITY DEFINER upsert; the only write anon can make |
 
@@ -175,6 +188,9 @@ Key teammates ruled Out/Doubtful are listed as team news.
    QB 40 / RB 90 / WR 120 / TE 50 (likely pickups).
 5. Build cards from nflverse → `cards`. A changed card gets a new `state_hash`, so it shows up in `pending_cards`.
 6. Record the run in `job_runs`. `DRY_RUN=1` builds without writing.
+7. Grade any finished week that has predictions and no grade yet (`pipeline/grade.py`). A week counts as finished
+   when every game has a final score and nflverse has stats for every team. Truth: top 12 QB/TE, top 24 RB/WR
+   in PPR. Each method calls START for its top 12/24 among the scored players, so the accuracies compare fairly.
 
 Last verified run (week 14): 3,229 projections, 3,242 players, 293 cards.
 
@@ -250,6 +266,28 @@ Honest read: v1 was not distinguishable from the baseline. v2 and gradient boost
 blend are not distinguishable from each other on 596 players. A multi-season backtest of extra feature groups
 (`backtest.py`, 8,799 players, 2023–2026) found none that clearly helps, so they stay off (`backtest_results.txt`).
 
+### 10.5 Retraining loop (`local/retrain.py`, `retrain.sh`)
+Labels come from real results only. Site traffic and the model's own predictions are never training data.
+
+| When | What |
+|---|---|
+| Nightly 11pm (launchd) | Check whether a new week has finished. Usually nothing to do. |
+| After each finished week | Pull nflverse, rebuild cards and labels with the latest 4 finished weeks held out, retrain gradient boosting |
+| Every 4 weeks of new training data, on a Tue/Wed night, Mac on power | Fine-tune a new model in Unsloth on everything before the held-out weeks |
+| After training | Score new and current model on the held-out weeks. Switch `MODEL` in `config.env` only if the new one's AUC is not lower and its ranked accuracy is within a point; otherwise keep the current one |
+| After a switch | The worker sees the new model name and rescores every upcoming game |
+
+Why the test is fair: every model is trained only on data older than the held-out weeks of its day, so neither
+the new nor the current model has seen the weeks they are compared on. The cost is that a model is always about
+4 weeks behind on training data, under 1% of the set.
+
+Safeguards: `worker/check.sh` pauses scoring while a run is in progress (`.training` file); any unexpected reply
+from Unsloth stops the run and leaves the current model in place; everything is logged to `retrain.log` and
+`retrain_state.json`. `bash retrain.sh now` forces a run, `bash retrain.sh test <model id>` tests a finished run.
+
+Not yet proven end to end: the unattended fine-tuning step drives Unsloth Studio's training API, which has only
+been exercised by hand (`train_v2.sh`). The first automatic run should be watched.
+
 ## 11. Local toolkit (`local/`)
 
 Run from the folder on the Mac (it creates `.venv`, stores the Unsloth key in Keychain, settings in `config.env`):
@@ -263,7 +301,8 @@ Run from the folder on the Mac (it creates `.venv`, stores the Unsloth key in Ke
 | `bash startsit.sh compare` | Gradient boosting vs Unsloth model vs blend (`compare.py`) |
 | `bash startsit.sh rebuild` | Refresh data with finished weeks, retrain gradient boosting (`gbm.py`) |
 | `bash startsit.sh check` / `key` / `setup` | Test the Decision API / save token / redo setup |
-| `bash train_v2.sh` | Start a v2 training run in Unsloth Studio |
+| `bash retrain.sh install` / `status` / `now` / `data` | Nightly retraining check (§10.5) |
+| `bash train_v2.sh` | Start a v2 training run in Unsloth Studio by hand |
 | `bash ask.sh "<card>"` | Score one card by hand |
 
 `RANKER` in `config.env` picks `blend`, `llm` or `gbm` for the local calls. `publish.py`, `web/hosted/` and
@@ -304,14 +343,15 @@ in season.
 | Projections are Sleeper's | We inherit their misses | Model column as a second opinion |
 | Greedy lineup fill | Could miss an optimum with exotic slot rules | Fine for standard/superflex; tests cover a real league |
 | Model scores QB/RB/WR/TE only | No K/DEF confidence | Projections drive K/DEF streaming |
-| 596 held-out players | Small gaps between methods are noise | Re-evaluate after each week finishes |
+| ~600 held-out players | Small gaps between methods are noise | Weekly grading on the site; rolling 4-week held-out test |
+| Season is hard-coded (2026) in `local/pull.py`, `build.py`, `retrain.py` | Retraining stops making progress in a new season | Bump the season each August |
 | Sleeper's public API is undocumented for projections | Could change without notice | Fetches fail soft; site shows what it has |
 
 ## 16. Roadmap
 
 1. Use P(START) as a tie-breaker in the lineup when projections are within ~1 point.
 2. Serve the blend (v2 + gradient boosting) in the worker, since it tested at least as well.
-3. Retrain weekly with each finished week; track live accuracy on the site.
+3. Per-position and season-to-date accuracy on the site (weekly grading and retraining are in place).
 4. Waiver priority / FAAB hints for multi-week pickups (rest-of-season value).
 5. Notifications when a starter is ruled Out.
 6. Move model serving off the laptop (small GPU host) if league mates rely on it.
@@ -321,11 +361,11 @@ in season.
 | Path | What it is |
 |---|---|
 | `web/` | Next.js site: `app/` pages, `lib/lineup.ts` (math), `lib/data.ts` (Sleeper + Supabase), `lib/board.ts`, `test/` |
-| `pipeline/` | Cloud job: `weekly_job.py`, `cards.py`, `cardtext.py`, `extra.py`, `sleeper.py`, `db.py` |
+| `pipeline/` | Cloud job: `weekly_job.py`, `cards.py`, `cardtext.py`, `extra.py`, `grade.py`, `sleeper.py`, `db.py` |
 | `worker/` | Laptop worker: `check.sh` (15-minute check), `worker.py`, `decision_api.py`, `install.sh` |
 | `supabase/schema.sql` | Tables, policies, view, `track_user()` |
 | `.github/workflows/weekly.yml` | Cloud schedule |
-| `local/` | Training data builders, evaluation, gradient boosting, local CLI and website, training config |
+| `local/` | Training data builders, evaluation, gradient boosting, retraining loop, local CLI and website, training config |
 
 Data files, models, `config.env` and build output stay on the Mac (see `.gitignore`).
 
