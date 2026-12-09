@@ -11,7 +11,8 @@ from collections import defaultdict
 
 from export import CUT
 
-SRC, OUT = "startsit_eval_decision.jsonl", "startsit_eval_full_api.jsonl"
+import sys
+SRC, OUT = (sys.argv[1:3] if len(sys.argv) >= 3 else ("startsit_eval_decision.jsonl", "startsit_eval_full_api.jsonl"))
 
 rows = []
 for line in open(SRC):

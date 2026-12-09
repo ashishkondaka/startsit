@@ -162,10 +162,34 @@ alter table public.graded_calls enable row level security;
 create policy "public read" on public.week_grades for select to anon, authenticated using (true);
 create policy "public read" on public.graded_calls for select to anon, authenticated using (true);
 
+-- v3 cards: the same player card with outside opinions (Sleeper, ESPN, FantasyPros) added. The worker sends
+-- state_v3 when its model was trained on that format (CARD_FORMAT=3 in config.env), otherwise state.
+alter table public.cards add column if not exists state_v3 text;
+
+-- One row per model per held-out test (written by local/retrain.py; rendered into MODELS.md by the cloud job).
+create table public.model_runs (
+  id              bigint generated always as identity primary key,
+  version         text not null,
+  model           text not null,
+  card_format     int,
+  sources         text,
+  train_cards     int,
+  trained_through text,
+  test_weeks      text not null,
+  test_players    int not null,
+  accuracy        real not null,
+  auc             real,
+  in_use          boolean,
+  note            text,
+  tested_at       timestamptz not null default now()
+);
+alter table public.model_runs enable row level security;
+create policy "public read" on public.model_runs for select to anon, authenticated using (true);
+
 -- Cards the laptop worker still has to score: new or changed since they were scored, or scored by a
 -- different model than the one the worker now uses (it writes its model to worker_status at the start of each run).
 create view public.pending_cards with (security_invoker = true) as
-select c.season, c.week, c.sleeper_id, c.name, c.state, c.state_hash, c.kickoff
+select c.season, c.week, c.sleeper_id, c.name, c.state, c.state_hash, c.kickoff, c.state_v3
 from public.cards c
 left join public.predictions p using (season, week, sleeper_id)
 where p.state_hash is distinct from c.state_hash

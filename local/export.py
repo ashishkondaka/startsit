@@ -45,6 +45,10 @@ if __name__ == "__main__":
     tr, ev = d[d.split == "train"], d[d.split == "eval"]
     write("startsit_train_decision.jsonl", rows(tr))
     write("startsit_eval_decision.jsonl", rows(ev))
+    if "text_v2" in ev:   # the same held-out players on the older card, so a v2 model is tested on what it was trained on
+        write("startsit_eval_decision_v2.jsonl", rows(ev.assign(text=ev.text_v2)))
+    if "text_v1" in ev:
+        write("startsit_eval_decision_v1.jsonl", rows(ev.assign(text=ev.text_v1)))
     small = ev.sample(300, random_state=7)
     write("startsit_eval_small_decision.jsonl", rows(small))
 

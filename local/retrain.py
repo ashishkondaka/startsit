@@ -38,11 +38,10 @@ def log(msg):
         fh.write(line + "\n")
 
 
-def run(*cmd, env=None):
+def run(*cmd, env=None, tail=6):
     log("$ " + " ".join(cmd))
     r = subprocess.run(cmd, env={**os.environ, **(env or {})}, capture_output=True, text=True)
-    tail = (r.stdout + r.stderr).strip().splitlines()[-6:]
-    for l in tail:
+    for l in (r.stdout + r.stderr).strip().splitlines()[-tail:]:
         log("    " + l)
     if r.returncode:
         raise RuntimeError(f"{cmd[1] if len(cmd) > 1 else cmd[0]} failed (exit {r.returncode})")
@@ -68,10 +67,40 @@ def current_model():
     return "default"
 
 
-def set_model(model):
+def set_config(key, value):
     text = CONFIG.read_text()
-    new, n = re.subn(r'(?m)^\s*MODEL\s*=.*$', f'MODEL="{model}"', text)
-    CONFIG.write_text(new if n else text.rstrip("\n") + f'\nMODEL="{model}"\n')
+    new, n = re.subn(rf'(?m)^\s*{key}\s*=.*$', f'{key}="{value}"', text)
+    CONFIG.write_text(new if n else text.rstrip("\n") + f'\n{key}="{value}"\n')
+
+
+def current_format():
+    """Card format the current model was trained on: 1 = first card, 2 = plus the opportunity line (nflverse only),
+    3 = plus Sleeper, ESPN and FantasyPros."""
+    m = re.search(r'(?m)^\s*CARD_FORMAT\s*=\s*"?(\d+)', CONFIG.read_text())
+    return int(m.group(1)) if m else 2
+
+
+def keychain(service):
+    r = subprocess.run(["security", "find-generic-password", "-a", os.environ.get("USER", ""), "-s", service, "-w"],
+                       capture_output=True, text=True)
+    return r.stdout.strip()
+
+
+def record(rows):
+    """Save test results to Supabase (table model_runs); the cloud job writes them into MODELS.md on GitHub."""
+    url, key = keychain("startsit-supabase-url"), keychain("startsit-supabase-secret")
+    if not (url and key):
+        log("results not uploaded: Supabase settings aren't in the Keychain (bash worker/install.sh)")
+        return
+    try:
+        import ssl, certifi
+        req = urllib.request.Request(url.rstrip("/") + "/rest/v1/model_runs", data=json.dumps(rows).encode(), method="POST",
+                                     headers={"apikey": key, "Authorization": f"Bearer {key}", "Content-Type": "application/json",
+                                              "Prefer": "return=minimal"})
+        urllib.request.urlopen(req, timeout=60, context=ssl.create_default_context(cafile=certifi.where())).read()
+        log(f"uploaded {len(rows)} test results; MODELS.md on GitHub updates on the next cloud run")
+    except Exception as e:
+        log(f"results not uploaded: {e}")
 
 
 def unsloth_key():
@@ -120,8 +149,15 @@ def on_ac_power():
 def rebuild(last_wk):
     eval_from = max(2, last_wk - HOLDOUT_WEEKS + 1)
     env = {"EVAL_FROM_WEEK": str(eval_from)}
-    for script in ("pull.py", "pull_extra.py", "build.py", "export.py", "make_full_eval.py", "gbm.py"):
+    for script in ("pull.py", "pull_extra.py", "pull_sources.py", "build.py", "export.py", "make_full_eval.py", "gbm.py"):
         run(PY, script, env=env)
+    # the same held-out players on the older card, to test models trained before the outside sources were added
+    for v in ("v1", "v2"):
+        run(PY, "make_full_eval.py", f"startsit_eval_decision_{v}.jsonl", f"startsit_eval_full_api_{v}.jsonl", env=env)
+    try:
+        run(PY, "v3_report.py", env=env, tail=14)
+    except Exception as e:
+        log(f"source report skipped: {e}")
     log(f"data rebuilt: training through week {eval_from - 1}, weeks {eval_from}-{last_wk} held out; gradient boosting retrained")
     return eval_from
 
@@ -167,7 +203,7 @@ def training_phase(text):
 
 def train(through_week):
     cfg = json.loads(TRAIN_CONFIG.read_text())
-    project = f"startsit-auto-{SEASON}w{through_week:02d}-qwen35-9b"
+    project = f"startsit-v3-{SEASON}w{through_week:02d}-qwen35-9b"
     cfg["project_name"] = project
     # place fresh copies of the data next to the copies Unsloth already knows (its uploads folder), under new names
     for key, src in (("local_datasets", "startsit_train_decision.jsonl"), ("local_eval_datasets", "startsit_eval_decision.jsonl")):
@@ -212,11 +248,12 @@ def train(through_week):
 
 
 # ------------------------------------------------------------------ steps 4-5: test, then switch or keep
-def evaluate(model):
+def evaluate(model, fmt=3):
+    """Score a model on the held-out players, on the card format it was trained on."""
     out = ROOT / f"eval_auto_{re.sub(r'[^A-Za-z0-9_-]', '_', model)[-40:]}.csv"
     out.unlink(missing_ok=True)
     key = unsloth_key()
-    run(PY, "eval_api.py", "--model", model, "--file", "startsit_eval_full_api.jsonl", "--out", str(out),
+    run(PY, "eval_api.py", "--model", model, "--file", "startsit_eval_full_api.jsonl" if fmt == 3 else f"startsit_eval_full_api_v{fmt}.jsonl", "--out", str(out),
         env={"UNSLOTH_API_KEY": key} if key else None)
     rows = list(csv.DictReader(open(out)))
     p = [float(r["p_start"]) for r in rows]
@@ -233,24 +270,56 @@ def evaluate(model):
     import bisect
     auc = sum(bisect.bisect_left(neg_p, x) + 0.5 * (bisect.bisect_right(neg_p, x) - bisect.bisect_left(neg_p, x))
               for x in pos_p) / len(pos_p) / len(neg_p) if pos_p and neg_p else float("nan")
-    return {"model": model, "players": len(rows), "accuracy": round(acc, 4), "auc": round(auc, 4)}
+    weeks = sorted({int(r["week"]) for r in rows})
+    return {"model": model, "card_format": fmt, "players": len(rows), "accuracy": round(acc, 4), "auc": round(auc, 4),
+            "test_weeks": f"{rows[0]['season']} weeks {weeks[0]}-{weeks[-1]}"}
+
+
+# Earlier models, tested on the same held-out weeks so every version can be compared like for like.
+REFERENCE = {"v1": ("clef-ft:unsloth_Qwen3.5-9B__project-startsittest-qwen35-9b_1796581261", 1),
+             "v2": ("clef-ft:unsloth_Qwen3.5-9B__project-startsit-v2-decision-qwen35-9b_1796615512", 2)}
+SOURCES = {1: "nflverse (no opportunity line)", 2: "nflverse", 3: "nflverse, Sleeper, ESPN, FantasyPros (incl. Fantasy Footballers)"}
+
+
+def version_of(model):
+    for v, (m, _) in REFERENCE.items():
+        if m == model:
+            return v
+    m = re.search(r"startsit-(v\d+)-(\d{4}w\d+)", model)
+    return f"{m.group(1)} ({m.group(2)})" if m else model[-30:]
 
 
 def test_and_switch(candidate, state, through_week):
-    current = current_model()
-    new, old = evaluate(candidate), evaluate(current)
-    log(f"held-out test, {new['players']} players:  new  accuracy {new['accuracy']:.1%}  AUC {new['auc']:.3f}")
-    log(f"                                  current  accuracy {old['accuracy']:.1%}  AUC {old['auc']:.3f}")
+    current, cur_fmt = current_model(), current_format()
+    new, old = evaluate(candidate, 3), evaluate(current, cur_fmt)
+    log(f"held-out test, {new['players']} players, {new['test_weeks']}:")
+    log(f"      new  {version_of(candidate):<16} accuracy {new['accuracy']:.1%}  AUC {new['auc']:.3f}")
+    log(f"  current  {version_of(current):<16} accuracy {old['accuracy']:.1%}  AUC {old['auc']:.3f}")
+    results = {candidate: new, current: old}
+    for v, (model, fmt) in REFERENCE.items():        # the other earlier versions, for the comparison table only
+        if model not in results:
+            try:
+                results[model] = evaluate(model, fmt)
+                log(f"           {v:<16} accuracy {results[model]['accuracy']:.1%}  AUC {results[model]['auc']:.3f}")
+            except Exception as e:
+                log(f"           {v}: couldn't be tested ({e})")
     better = (not math.isnan(new["auc"])) and new["auc"] >= old["auc"] and new["accuracy"] >= old["accuracy"] - 0.01
     state.setdefault("history", []).append({"at": datetime.now().isoformat(timespec="seconds"), "through_week": through_week,
                                             "new": new, "current": old, "switched": better})
     state["trained_through"] = through_week   # either way, wait for 4 more weeks of data before trying again
     if better:
-        set_model(candidate)
+        set_config("MODEL", candidate)
+        set_config("CARD_FORMAT", "3")
         log(f"switched to {candidate}; the website's scores update on the worker's next check")
     else:
         log(f"kept {current}: the new model didn't test at least as well")
     save_state(state)
+    train_cards = sum(1 for _ in open(ROOT / "startsit_train_decision.jsonl"))
+    record([{"version": version_of(m), "model": m, "card_format": r["card_format"], "sources": SOURCES[r["card_format"]],
+             "train_cards": train_cards if m == candidate else None,
+             "trained_through": f"{SEASON} week {through_week}" if m == candidate else None,
+             "test_weeks": r["test_weeks"], "test_players": r["players"], "accuracy": r["accuracy"], "auc": r["auc"],
+             "in_use": (m == candidate) if better else (m == current)} for m, r in results.items()])
 
 
 def main():

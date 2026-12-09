@@ -7,6 +7,7 @@ a second opinion on every QB, RB, WR and TE.
 
 - **Live site:** https://startsit-beta.vercel.app
 - **Repo:** `ashishkondaka/startsit` (private)
+- **Model versions, data and accuracy:** [MODELS.md](MODELS.md) (updates itself after every model test)
 - **Status:** v1 in production for the 2026 season (week 14). Owner: Ashish Kondaka.
 
 ---
@@ -87,7 +88,7 @@ projections alone, on the same players.
 ### 5.5 Automatic retraining (local)
 A nightly check on the Mac (`local/retrain.sh install`) refreshes the labeled data and gradient boosting after
 every finished week, and fine-tunes a new model every 4 weeks. A new model replaces the current one only if it
-tests at least as well on weeks neither has seen; see §10.5.
+tests at least as well on weeks neither has seen; see §10.6.
 
 ### 5.6 Local toolkit (owner only)
 `local/startsit.sh` runs the same ideas entirely on the Mac: command-line START/SIT calls, a local website, model
@@ -138,6 +139,18 @@ reads both. If the laptop is off, the site still works; the model column just go
 | Sleeper `api.sleeper.com/projections/nfl/{season}/{week}` | Per-player projected stat lines |
 | nflverse (nflreadpy) | Player stats, snap counts, ff_opportunity (expected points), play-by-play (red-zone work), weekly rosters, injuries, schedules and Vegas lines |
 
+Added for model v3 (training: `local/pull_sources.py`; live cards: `pipeline/market.py`):
+
+| Source | Used for | History |
+|---|---|---|
+| Sleeper projections (same API as above) | Projected PPR and positional rank on the card | 2019 on |
+| ESPN fantasy API (`lm-api-reads.fantasy.espn.com`, unofficial) | Projected PPR and positional rank on the card | per season, one call |
+| FantasyPros expert consensus (DynastyProcess archive via nflverse) | Average expert rank, best and worst | one snapshot a week since Oct 2020 |
+| The Fantasy Footballers | No archive of their own exists; they are one of the experts inside the FantasyPros consensus | via FantasyPros |
+
+Final projections can reflect late scratches, so a past card may know slightly more than a card built early in
+the week. FantasyPros snapshots arrive Thursday or Friday; a snapshot taken after a player's game is not used.
+
 ### 7.2 Supabase schema (`supabase/schema.sql`)
 | Table / object | Key | Contents |
 |---|---|---|
@@ -146,6 +159,8 @@ reads both. If the laptop is off, the site still works; the model column just go
 | `players` | sleeper_id | Name, position, team, injury status, Sleeper `search_rank` |
 | `cards` | season, week, sleeper_id | gsis_id, kickoff, injury, model-ready `state` text, `state_hash` |
 | `predictions` | season, week, sleeper_id (FK → cards) | `state_hash` scored, model, `p_start` (0–1), `tier` |
+| `cards.state_v3` | | The v3 card text (with outside opinions); the worker sends it when `CARD_FORMAT=3` |
+| `model_runs` | id | One row per model per held-out test: data, accuracy, AUC, whether it's in use |
 | `job_runs`, `worker_status` | | Audit of cloud runs; laptop heartbeat and last message |
 | `week_grades` | season, week | Players graded, real starters, correct calls by the model and by projections |
 | `graded_calls` | season, week, sleeper_id | Per player: P(START) and projection at grading time, real points and finish, each method's call |
@@ -167,6 +182,13 @@ Usage (last 3): 84% snaps, 6.3 targets/g, target share 19%, air-yards share 30%.
 Opportunity (last 3): 10.4 expected PPR/g from usage; 0.7 red-zone plays/g (0.7 inside the 10).
 Injury report: not listed.
 ```
+The v3 card adds, before the injury line and only when the source has the player:
+```
+Projections: Sleeper 14.2 PPR (WR12 this week); ESPN 13.1 PPR (WR15 this week).
+Expert consensus (FantasyPros): average rank 13.6 among WRs (best 9, worst 22).
+```
+Three formats exist so every model is always tested and served on the card it was trained on: v1 (no
+opportunity line), v2 (above), v3 (with outside opinions).
 Injury lines use the official NFL report when nflverse has the week, otherwise Sleeper's live status.
 Key teammates ruled Out/Doubtful are listed as team news.
 
@@ -266,7 +288,16 @@ Honest read: v1 was not distinguishable from the baseline. v2 and gradient boost
 blend are not distinguishable from each other on 596 players. A multi-season backtest of extra feature groups
 (`backtest.py`, 8,799 players, 2023–2026) found none that clearly helps, so they stay off (`backtest_results.txt`).
 
-### 10.5 Retraining loop (`local/retrain.py`, `retrain.sh`)
+### 10.5 Model v3: outside opinions
+v3 is the same fine-tune on v3 cards: nflverse plus Sleeper and ESPN projections and the FantasyPros expert
+consensus. `local/v3_report.py` shows what each source adds on the held-out weeks before a night is spent
+training. First check, FantasyPros only, 440 players (2026 weeks 10-12): gradient boosting went from 68.2% to
+68.6% accuracy and AUC 0.756 to 0.764, a gain within noise; Sleeper and ESPN had not been measured yet.
+Run it with `bash retrain.sh now`. Results for every version land in [MODELS.md](MODELS.md).
+
+Not done for v3: the local command-line tool (`live.py`) still builds v2 cards.
+
+### 10.6 Retraining loop (`local/retrain.py`, `retrain.sh`)
 Labels come from real results only. Site traffic and the model's own predictions are never training data.
 
 | When | What |
@@ -274,7 +305,7 @@ Labels come from real results only. Site traffic and the model's own predictions
 | Nightly 11pm (launchd) | Check whether a new week has finished. Usually nothing to do. |
 | After each finished week | Pull nflverse, rebuild cards and labels with the latest 4 finished weeks held out, retrain gradient boosting |
 | Every 4 weeks of new training data, on a Tue/Wed night, Mac on power | Fine-tune a new model in Unsloth on everything before the held-out weeks |
-| After training | Score new and current model on the held-out weeks. Switch `MODEL` in `config.env` only if the new one's AUC is not lower and its ranked accuracy is within a point; otherwise keep the current one |
+| After training | Score new and current model (and earlier versions, for MODELS.md) on the held-out weeks, each on its own card format. Switch `MODEL` in `config.env` only if the new one's AUC is not lower and its ranked accuracy is within a point; otherwise keep the current one |
 | After a switch | The worker sees the new model name and rescores every upcoming game |
 
 Why the test is fair: every model is trained only on data older than the held-out weeks of its day, so neither
@@ -301,7 +332,7 @@ Run from the folder on the Mac (it creates `.venv`, stores the Unsloth key in Ke
 | `bash startsit.sh compare` | Gradient boosting vs Unsloth model vs blend (`compare.py`) |
 | `bash startsit.sh rebuild` | Refresh data with finished weeks, retrain gradient boosting (`gbm.py`) |
 | `bash startsit.sh check` / `key` / `setup` | Test the Decision API / save token / redo setup |
-| `bash retrain.sh install` / `status` / `now` / `data` | Nightly retraining check (§10.5) |
+| `bash retrain.sh install` / `status` / `now` / `data` | Nightly retraining check (§10.6) |
 | `bash train_v2.sh` | Start a v2 training run in Unsloth Studio by hand |
 | `bash ask.sh "<card>"` | Score one card by hand |
 
@@ -361,7 +392,8 @@ in season.
 | Path | What it is |
 |---|---|
 | `web/` | Next.js site: `app/` pages, `lib/lineup.ts` (math), `lib/data.ts` (Sleeper + Supabase), `lib/board.ts`, `test/` |
-| `pipeline/` | Cloud job: `weekly_job.py`, `cards.py`, `cardtext.py`, `extra.py`, `grade.py`, `sleeper.py`, `db.py` |
+| `MODELS.md` | Every model version: data, held-out accuracy and AUC (written by the cloud job) |
+| `pipeline/` | Cloud job: `weekly_job.py`, `cards.py`, `cardtext.py`, `extra.py`, `market.py`, `models_md.py`, `grade.py`, `sleeper.py`, `db.py` |
 | `worker/` | Laptop worker: `check.sh` (15-minute check), `worker.py`, `decision_api.py`, `install.sh` |
 | `supabase/schema.sql` | Tables, policies, view, `track_user()` |
 | `.github/workflows/weekly.yml` | Cloud schedule |

@@ -28,7 +28,12 @@ BASE = ["l4_ppg", "last_ppr", "szn_ppg", "games_prior", "prev_szn_ppg", "weeks_s
         "team_spread", "implied", "total_line", "allowed_std", "dvp_rank"]
 
 
-def features(df, drop=None):
+# Outside opinions (sources.py). Off by default: live.py's cards don't carry them yet, and a model trained with them
+# would be scoring blanks. v3_report.py turns them on to measure what they add.
+MARKET = ["slp_proj", "slp_rank", "espn_proj", "espn_rank", "ecr", "ecr_best", "ecr_worst"]
+
+
+def features(df, drop=None, market=False):
     """Model inputs from a card's underlying columns (works on built.parquet rows and on live.py's cards).
     drop: features2 groups to leave out (default DROP_GROUPS); dropping all of them gives the original inputs."""
     drop = DROP_GROUPS if drop is None else drop
@@ -40,6 +45,9 @@ def features(df, drop=None):
     X["teammate_out"] = df.team_news.notna().astype(float) if "team_news" in df else 0.0
     for c in BASE + sorted(c for c in df.columns if c.startswith("l3_")) + f2.ALL_NEW:
         if c not in skip and c not in X:
+            X[c] = pd.to_numeric(df[c], errors="coerce") if c in df else np.nan
+    if market:
+        for c in MARKET:
             X[c] = pd.to_numeric(df[c], errors="coerce") if c in df else np.nan
     return X
 

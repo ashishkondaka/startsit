@@ -21,6 +21,9 @@ on:
         description: "Override NFL week (optional)"
         required: false
 
+permissions:
+  contents: write   # the job commits MODELS.md when a new model test has been recorded
+
 concurrency:
   group: weekly-job
   cancel-in-progress: false
@@ -45,3 +48,15 @@ jobs:
           WEEK: ${{ github.event.inputs.week }}
           SEASON: ${{ github.event.inputs.week && '2026' || '' }}
         run: python weekly_job.py
+      - name: Update MODELS.md (model versions, data and accuracy)
+        working-directory: pipeline
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
+        run: |
+          python models_md.py ../MODELS.md
+          cd ..
+          git config user.name "startsit-bot"
+          git config user.email "startsit-bot@users.noreply.github.com"
+          git add MODELS.md
+          git diff --cached --quiet || (git commit -m "Update MODELS.md from the latest model tests" && git pull --rebase -q && git push)

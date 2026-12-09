@@ -166,6 +166,11 @@ depth = f2.depth_table(pd.read_parquet("raw_depth_weekly.parquet"), pd.read_parq
 cand = cand.merge(depth, on=["season", "week", "team", "gsis_id", "position"], how="left")
 cand = cand.merge(f2.team_weather(sched, pd.read_parquet("raw_weather.parquet")), on=["season", "week", "team"], how="left")
 
+# ---------------------------------------------------------------- outside opinions (v3 cards): Sleeper, ESPN, FantasyPros
+import sources
+cand = sources.add_market(cand, sched)
+print("share of player-weeks each outside source covers:"); print(sources.coverage(cand).to_string())
+
 # ---------------------------------------------------------------- keep real decisions only
 cand = cand[cand.report_status != "Out"]                       # no decision: already ruled out
 cand["form_ppg"] = cand.l4_ppg.fillna(cand.prev_szn_ppg)
@@ -177,7 +182,9 @@ cand = cand[cand.l4_ppg.notna() | (cand.week == 1)]
 from cardtext import make_text
 
 cand = cand.sort_values(["season", "week", "position", "form_ppg"], ascending=[True, True, True, False]).reset_index(drop=True)
-cand["text"] = cand.apply(make_text, axis=1)
+cand["text"] = cand.apply(make_text, axis=1)                                  # v3 card: with outside opinions
+cand["text_v2"] = cand.apply(lambda x: make_text(x, market=False), axis=1)   # the card v2 was trained on
+cand["text_v1"] = cand.apply(lambda x: make_text(x, market=False, opportunity=False), axis=1)   # and v1
 cand["split"] = np.where((cand.season == EVAL_SEASON) & (cand.week >= EVAL_FROM_WEEK), "eval", "train")
 cand.to_parquet("built.parquet")
 print(cand.shape, cand.label.value_counts(normalize=True).round(3).to_dict())

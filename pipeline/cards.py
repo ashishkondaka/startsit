@@ -89,6 +89,15 @@ def load_schedule(season):
     return sched
 
 
+def card_state(x, market=True):
+    """The text the model reads. market=False is the v2 card; True adds outside opinions when the row has them (v3)."""
+    return "\n".join(l for l in make_text(x, market=market).split("\n") if not l.startswith("Decision:"))
+
+
+def state_hash(*texts):
+    return hashlib.sha1("\n--\n".join(t for t in texts if t).encode()).hexdigest()[:16]
+
+
 def build_week_cards(season, week, sleeper_ids=None, include_relevant=True, injuries="auto", log=print):
     """Return one row per player with a model-ready `state` card.
 
@@ -158,7 +167,7 @@ def build_week_cards(season, week, sleeper_ids=None, include_relevant=True, inju
     pick = cand[want & cand.opp.notna() & ~cand.report_status.isin(OUT_STATUSES)]
     pick = pick[pick.l4_ppg.notna() | pick.prev_szn_ppg.notna() | (week == 1)].copy()
 
-    pick["state"] = ["\n".join(l for l in make_text(x).split("\n") if not l.startswith("Decision:")) for _, x in pick.iterrows()]
-    pick["state_hash"] = [hashlib.sha1(s.encode()).hexdigest()[:16] for s in pick.state]
+    pick["state"] = [card_state(x, market=False) for _, x in pick.iterrows()]
+    pick["state_hash"] = [state_hash(s) for s in pick.state]
     log(f"cards: {len(pick)} players for {season} week {week}")
     return pick.reset_index(drop=True)

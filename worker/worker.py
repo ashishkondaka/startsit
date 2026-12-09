@@ -73,6 +73,23 @@ def configured_model():
     return "default"
 
 
+def card_format():
+    """Which card text the model was trained on: CARD_FORMAT in config.env (retrain.py sets it to 3 when a model
+    trained on cards with outside opinions takes over). Default 2."""
+    if os.environ.get("CARD_FORMAT"):
+        return os.environ["CARD_FORMAT"].strip()
+    here = os.path.dirname(os.path.abspath(__file__))
+    for rel in ("../config.env", "../local/config.env"):
+        try:
+            for line in open(os.path.join(here, rel)):
+                m = re.match(r'\s*CARD_FORMAT\s*=\s*"?(\d+)"?', line)
+                if m:
+                    return m.group(1)
+        except OSError:
+            pass
+    return "2"
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--limit", type=int, default=1000, help="max cards per run")
@@ -98,7 +115,8 @@ def main():
     # so switching models rescores every upcoming game automatically
     heartbeat("starting")
 
-    params = "?select=season,week,sleeper_id,name,state,state_hash,kickoff&order=kickoff.asc"
+    v3 = card_format() == "3"
+    params = "?select=season,week,sleeper_id,name,state,state_v3,state_hash,kickoff&order=kickoff.asc"
     if not args.include_started:
         params += f"&kickoff=gt.{datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')}"
     pending = db.req("GET", "pending_cards", params=params + f"&limit={args.limit}") or []
@@ -107,11 +125,11 @@ def main():
         log("nothing to score")
         return
 
-    log(f"{len(pending)} cards to score with model '{model}'")
+    log(f"{len(pending)} cards to score with model '{model}' (card format {'3' if v3 else '2'})")
     done, t0, batch = 0, time.time(), []
     for c in pending:
         try:
-            p, tier = decide(c["state"], model=model, key=unsloth_key)
+            p, tier = decide((c.get("state_v3") if v3 else None) or c["state"], model=model, key=unsloth_key)
         except DecisionAPIError as e:
             reason = {0: "Unsloth isn't running or Decision API is off", 401: "Unsloth rejected the API key",
                       409: "another model is loaded in Unsloth"}.get(e.code, str(e))

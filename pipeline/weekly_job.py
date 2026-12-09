@@ -17,7 +17,8 @@ from datetime import datetime, timezone
 import db
 import grade
 import sleeper
-from cards import build_week_cards, current_week, load_schedule
+import market
+from cards import build_week_cards, card_state, current_week, load_schedule, state_hash
 
 TOP_PROJECTED = {"QB": 40, "RB": 90, "WR": 120, "TE": 50}
 DRY = os.environ.get("DRY_RUN") == "1"
@@ -107,12 +108,21 @@ def main():
         log(f"players: {len(players)} fantasy-position players")
         ids = wanted_players(season, proj)
         cards = build_week_cards(season, week, ids, include_relevant=True, log=log)
+        # v3 cards also carry outside opinions (Sleeper and ESPN projections, FantasyPros consensus). Both card
+        # texts are stored: the laptop worker sends whichever one its model was trained on.
+        try:
+            cards = market.add_live(cards, season, week, proj, load_schedule(season), log=log)
+            cards["state_v3"] = [card_state(x) for _, x in cards.iterrows()]
+            cards["state_hash"] = [state_hash(a, b) for a, b in zip(cards.state, cards.state_v3)]
+        except Exception as e:
+            log(f"outside opinions skipped: {e}")
+            cards["state_v3"] = None
         card_rows = [{
             "season": season, "week": week, "sleeper_id": str(x.sleeper_id), "gsis_id": x.gsis_id, "name": x.full_name,
             "position": x.position, "team": x.team, "opp": x.opp,
             "kickoff": x.kickoff.isoformat() if hasattr(x.kickoff, "isoformat") else None,
             "injury_status": x.report_status if isinstance(x.report_status, str) else None,
-            "state": x.state, "state_hash": x.state_hash, "built_at": started.isoformat(),
+            "state": x.state, "state_v3": x.state_v3 if isinstance(x.state_v3, str) else None, "state_hash": x.state_hash, "built_at": started.isoformat(),
         } for x in cards.itertuples() if isinstance(x.sleeper_id, str) and x.sleeper_id]
         if DRY:
             log(f"DRY_RUN: would upsert {len(proj)} projections and {len(card_rows)} cards")
