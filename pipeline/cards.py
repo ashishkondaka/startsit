@@ -1,6 +1,7 @@
 """Build start/sit player cards for one NFL week, in exactly the format the model was trained on.
 
   form, usage, opponent defense  nflverse stats through the previous week
+  opportunity                    expected PPR from usage and red-zone plays (nflverse ff_opportunity, play-by-play)
   spread and implied team total  nflverse schedule lines for this week
   injury status and practice     official NFL report if nflverse has this week, else Sleeper's live feed
   teammate news                  key teammates ruled Out or Doubtful
@@ -13,11 +14,12 @@ import pandas as pd
 import nflreadpy as nfl
 
 from cardtext import make_text
+from extra import EXTRA, add_to_stats
 import sleeper
 
 SKILL = ["QB", "RB", "WR", "TE"]
 MIN_PPG = {"QB": 12.0, "RB": 7.0, "WR": 7.0, "TE": 5.5}
-USAGE = ["targets", "carries", "attempts", "target_share", "air_yards_share", "offense_pct", "rushing_yards", "passing_yards"]
+USAGE = ["targets", "carries", "attempts", "target_share", "air_yards_share", "offense_pct", "rushing_yards", "passing_yards"] + EXTRA
 OUT_STATUSES = {"Out", "IR", "PUP", "Sus", "NA", "COV"}
 ET = ZoneInfo("America/New_York")
 
@@ -26,7 +28,7 @@ def _pd(x):
     return x.to_pandas()
 
 
-def player_form(stats, snaps, players, season, week):
+def player_form(stats, snaps, players, season, week, ffopp, pbp):
     st = stats[(stats.season_type == "REG") & stats.position.isin(SKILL)].copy()
     st = st.rename(columns={"player_id": "gsis_id"})
     st["ppr"] = st.fantasy_points_ppr.fillna(0)
@@ -35,6 +37,8 @@ def player_form(stats, snaps, players, season, week):
     sn["gsis_id"] = sn.pfr_player_id.map(pfr2gsis)
     sn = sn.dropna(subset=["gsis_id"]).groupby(["gsis_id", "season", "week"], as_index=False).offense_pct.max()
     st = st.merge(sn, on=["gsis_id", "season", "week"], how="left")
+    st["season"] = st.season.astype("int64"); st["week"] = st.week.astype("int64")
+    st = add_to_stats(st, ffopp, pbp)  # expected points and red-zone work, as in training (extra.py)
 
     prev = st[st.season == season - 1].groupby("gsis_id").ppr.mean().rename("prev_szn_ppg")
     cur = st[(st.season == season) & (st.week < week)].sort_values(["gsis_id", "week"])
@@ -96,7 +100,9 @@ def build_week_cards(season, week, sleeper_ids=None, include_relevant=True, inju
     snaps = _pd(nfl.load_snap_counts([season]))
     players = _pd(nfl.load_players())
     ros = _pd(nfl.load_rosters_weekly([season]))
-    form, st = player_form(stats, snaps, players, season, week)
+    ffopp = _pd(nfl.load_ff_opportunity([season]))
+    pbp = _pd(nfl.load_pbp([season]))
+    form, st = player_form(stats, snaps, players, season, week, ffopp, pbp)
     dvp = defense_vs_pos(st, season, week)
     games = week_games(sched, season, week)
 
