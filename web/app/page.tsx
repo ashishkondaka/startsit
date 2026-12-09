@@ -17,7 +17,7 @@ export default function Home() {
         </p>
         <form action={lookUp} className="lookup">
           <label htmlFor="username" className="small" style={{ flexBasis: "100%" }}>Sleeper username</label>
-          <input id="username" name="username" autoComplete="username" autoCapitalize="none" spellCheck={false} placeholder="e.g. ashishkondaka" required />
+          <input id="username" name="username" autoComplete="username" autoCapitalize="none" spellCheck={false} placeholder="Enter your Sleeper username" required />
           <button className="btn" type="submit">See my lineup</button>
         </form>
       </section>
