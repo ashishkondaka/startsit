@@ -44,6 +44,17 @@ export default async function LeaguePage({ params }: { params: Promise<{ usernam
       )}
 
       <h2>Lineup</h2>
+      <p className="key">
+        The percentage is the model&rsquo;s chance that a player has a starter-level week (top 12 QB or TE, top 24 RB
+        or WR). 33% means he probably won&rsquo;t; 60% means he probably will.
+      </p>
+      {board.status.grade && board.status.grade.players > 0 && (
+        <p className="key">
+          Week {board.status.grade.week} check: the model got {pctOf(board.status.grade.model_correct, board.status.grade.players)}%
+          of its start/sit calls right across {board.status.grade.players} players; Sleeper&rsquo;s projections alone
+          got {pctOf(board.status.grade.proj_correct, board.status.grade.players)}%.
+        </p>
+      )}
       <LineupTable slots={board.best} changed={changed} />
 
       <h2>Pickups</h2>
@@ -51,7 +62,7 @@ export default async function LeaguePage({ params }: { params: Promise<{ usernam
         <p className="empty-state">
           {board.hasProjections
             ? "No free agent raises your projected lineup this week. Check back after injury news."
-            : "Projections for this week aren't in yet. They refresh on Tuesday, Thursday, Saturday and Sunday morning."}
+            : "Projections for this week aren't in yet. They refresh every morning."}
         </p>
       ) : (
         <>
@@ -80,9 +91,9 @@ export default async function LeaguePage({ params }: { params: Promise<{ usernam
       </div>
 
       <p className="foot">
-        Points are Sleeper&rsquo;s weekly projections rescored with this league&rsquo;s settings. The model column is the
-        chance of a starter-level week (top 12 QB and TE, top 24 RB and WR) from a model trained on 2019&ndash;2025
-        results; it doesn&rsquo;t change the lineup, it tells you how confident to be. Pickups look at this week only, so
+        Points are Sleeper&rsquo;s weekly projections rescored with this league&rsquo;s settings. The model&rsquo;s percentage
+        comes from a model trained on results since 2019; it doesn&rsquo;t change the lineup, it tells you how
+        confident to be. Pickups look at this week only, so
         check a player&rsquo;s role before dropping anyone, and some free agents may still be on waivers.
       </p>
     </main>
@@ -96,7 +107,7 @@ function names(ps: Player[]) {
 function ModelStatus({ board }: { board: Board }) {
   const w = board.status.worker;
   const mins = w ? Math.round((Date.now() - Date.parse(w.last_seen)) / 60000) : null;
-  // the laptop worker checks in every 2 hours
+  // the laptop worker checks in at least every 2 hours
   const online = mins != null && mins <= 150 && !(w?.message ?? "").startsWith("waiting");
   const { scored, eligible } = board.modelCoverage;
   return (
@@ -108,6 +119,10 @@ function ModelStatus({ board }: { board: Board }) {
       </span>
     </div>
   );
+}
+
+function pctOf(n: number, total: number) {
+  return Math.round((100 * n) / total);
 }
 
 function ago(mins: number) {
@@ -122,8 +137,9 @@ function ModelPill({ p }: { p: Player }) {
   }
   const pct = Math.round(p.pStart * 100);
   const cls = p.pStart >= 0.5 ? "start" : p.pStart >= 0.38 ? "lean" : "sit";
-  const label = p.pStart >= 0.5 ? "Start" : p.pStart >= 0.38 ? "Toss-up" : "Sit";
-  return <span className={`pill ${cls}`} title="Model's chance of a starter-level week">{label} {pct}%</span>;
+  // the number is the chance of a starter-level week, so the word describes that chance (not "sit 33%")
+  const label = p.pStart >= 0.5 ? "Likely" : p.pStart >= 0.38 ? "Toss-up" : "Unlikely";
+  return <span className={`pill ${cls}`} title={`${pct}% chance of a starter-level week`}>{label} {pct}%</span>;
 }
 
 function Meta({ p }: { p: Player }) {
@@ -144,7 +160,7 @@ function LineupTable({ slots, changed }: { slots: Slot[]; changed: Set<string> }
           <th scope="col">Slot</th>
           <th scope="col">Player</th>
           <th scope="col" className="num">Proj</th>
-          <th scope="col" className="num model-h">Model</th>
+          <th scope="col" className="num model-h">Starter week?</th>
         </tr>
       </thead>
       <tbody>

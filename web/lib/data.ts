@@ -65,7 +65,10 @@ export async function getStatus() {
     sb<{ worker: string; model: string; last_seen: string; message: string | null }>(`worker_status?select=worker,model,last_seen,message&order=last_seen.desc&limit=1`, { revalidate: 60 }),
     sb<{ finished_at: string; ok: boolean; week: number }>(`job_runs?select=finished_at,ok,week&ok=eq.true&order=finished_at.desc&limit=1`, { revalidate: 60 }),
   ]).catch(() => [[], []] as const);
-  return { worker: worker[0] ?? null, lastRun: runs[0] ?? null };
+  // how the model did on the most recent finished week (pipeline/grade.py); empty until a week has been graded
+  const grades = await sb<{ week: number; players: number; model_correct: number; proj_correct: number }>(
+    `week_grades?select=week,players,model_correct,proj_correct&order=season.desc,week.desc&limit=1`, { revalidate: 600 }).catch(() => []);
+  return { worker: worker[0] ?? null, lastRun: runs[0] ?? null, grade: grades[0] ?? null };
 }
 
 /** Register a username so the weekly job includes its leagues' players. Best effort. */

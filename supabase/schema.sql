@@ -128,6 +128,40 @@ $$;
 revoke all on function public.track_user(text, text) from public;
 grant execute on function public.track_user(text, text) to anon, authenticated;
 
+-- How the model did on each finished week (written by the cloud job, pipeline/grade.py).
+create table public.week_grades (
+  season        int not null,
+  week          int not null,
+  players       int not null,
+  starters      int not null,
+  model_correct int not null,
+  proj_correct  int not null,
+  model         text,
+  graded_at     timestamptz not null default now(),
+  primary key (season, week)
+);
+
+create table public.graded_calls (
+  season      int not null,
+  week        int not null,
+  sleeper_id  text not null,
+  position    text not null,
+  model       text,
+  p_start     real not null,
+  proj_ppr    real,
+  actual_ppr  real,
+  pos_rank    int,
+  was_starter boolean not null,
+  model_call  boolean not null,
+  proj_call   boolean not null,
+  primary key (season, week, sleeper_id)
+);
+
+alter table public.week_grades enable row level security;
+alter table public.graded_calls enable row level security;
+create policy "public read" on public.week_grades for select to anon, authenticated using (true);
+create policy "public read" on public.graded_calls for select to anon, authenticated using (true);
+
 -- Cards the laptop worker still has to score: new or changed since they were scored, or scored by a
 -- different model than the one the worker now uses (it writes its model to worker_status at the start of each run).
 create view public.pending_cards with (security_invoker = true) as

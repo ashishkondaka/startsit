@@ -15,6 +15,7 @@ import os, sys, traceback
 from datetime import datetime, timezone
 
 import db
+import grade
 import sleeper
 from cards import build_week_cards, current_week, load_schedule
 
@@ -123,6 +124,10 @@ def main():
         db.insert("job_runs", {**run, "season": season, "week": week, "finished_at": datetime.now(timezone.utc).isoformat(),
                                "ok": True, "cards": len(card_rows), "projections": len(proj)})
         log(f"done: {len(proj)} projections, {len(card_rows)} cards")
+        try:  # score the model on weeks that have finished; a failure here never fails the refresh
+            grade.run(db, season, week, log=log)
+        except Exception as e:
+            log(f"grading skipped: {e}")
     except Exception as e:
         traceback.print_exc()
         if not DRY:
