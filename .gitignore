@@ -26,3 +26,4 @@ local/retrain.log
 local/retrain.out
 local/.training
 local/eval_auto_*.csv
+local/practice_json/
