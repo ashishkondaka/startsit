@@ -12,11 +12,15 @@ export type Player = {
   tier: number | null;
   started: boolean; // game already kicked off
   rank: number | null; // Sleeper's overall player rank (lower = more valuable); used to pick sensible drops
+  injuryFinal?: boolean | null; // the club's final injury report (with game designations) is out
+  reportDue?: string | null; // weekday the final report is due, e.g. "Friday"
 };
 
 export type Slot = { index: number; slot: string; player: Player | null };
 
 export const OUT = new Set(["Out", "IR", "PUP", "Sus", "NA", "COV", "DNR"]);
+// never suggested as a starter or a pickup: ruled out, on a reserve list, or Doubtful (rarely plays)
+export const NO_START = new Set([...OUT, "Doubtful"]);
 
 export const ELIGIBLE: Record<string, string[]> = {
   QB: ["QB"], RB: ["RB"], WR: ["WR"], TE: ["TE"], K: ["K"], DEF: ["DEF"],
@@ -49,7 +53,19 @@ export function leaguePoints(stats: Record<string, number>, scoring: Record<stri
 }
 
 export function available(p: Player): boolean {
-  return !OUT.has(p.injury ?? "") && p.proj > 0;
+  return !NO_START.has(p.injury ?? "") && p.proj > 0;
+}
+
+/** Short injury tag for the board; `warn` marks a Questionable player whose final report isn't out yet. */
+export function injuryNote(p: Player): { text: string; warn: boolean } | null {
+  if (!p.injury) return null;
+  if (p.injury === "Doubtful") return { text: "Doubtful, not suggested", warn: false };
+  if (p.injury === "Questionable") {
+    return p.injuryFinal
+      ? { text: "Questionable on final report", warn: true }
+      : { text: `Questionable, final report ${p.reportDue ? `due ${p.reportDue}` : "later this week"}`, warn: true };
+  }
+  return { text: p.injury, warn: false };
 }
 
 /**

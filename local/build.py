@@ -186,5 +186,35 @@ cand["text"] = cand.apply(make_text, axis=1)                                  # 
 cand["text_v2"] = cand.apply(lambda x: make_text(x, market=False), axis=1)   # the card v2 was trained on
 cand["text_v1"] = cand.apply(lambda x: make_text(x, market=False, opportunity=False), axis=1)   # and v1
 cand["split"] = np.where((cand.season == EVAL_SEASON) & (cand.week >= EVAL_FROM_WEEK), "eval", "train")
+
+# ---------------------------------------------------------------- v4 card: day-by-day practice (pull_practice.py)
+# Only when raw_practice.parquet exists; the v1-v3 texts above are unchanged either way.
+if os.path.exists("raw_practice.parquet"):
+    from pull_practice import practice_days
+    prac = pd.read_parquet("raw_practice.parquet")[["season", "week", "gsis_id", "injury_status", "practice_json"]]
+    cand = cand.merge(prac, on=["season", "week", "gsis_id"], how="left")
+    cand["injury_final"] = True                              # these rows carry each week's final pre-game report
+
+    def v4_text(x, days=None, final=True):
+        y = x.copy()
+        y["practice_days"] = practice_days(y.practice_json) if days is None else days
+        y["injury_final"] = final
+        if not isinstance(y.report_status, str) and isinstance(y.injury_status, str):
+            y["report_status"] = y.injury_status             # nflverse missed the designation; NFL.com has it
+        return make_text(y, practice=True)
+
+    cand["text_v4"] = cand.apply(v4_text, axis=1)
+    print(f"v4 cards: practice days for {cand.practice_json.notna().mean():.1%} of player-weeks")
+    # Midweek copies (training only): the same player-week as it looked after each earlier practice day, so a v4
+    # model also learns from partial weeks, as the site shows them Wednesday and Thursday. The game status stays the
+    # final one: midweek, the live cards take it from Sleeper, which usually has it by then.
+    mid = []
+    for _, x in cand[(cand.split == "train") & cand.practice_json.notna()].iterrows():
+        days = practice_days(x.practice_json)
+        for k in range(1, len(days)):
+            mid.append(x.to_dict() | {"text_v4": v4_text(x, days[:k], final=False), "injury_final": False})
+    pd.DataFrame(mid, columns=cand.columns).to_parquet("built_v4_midweek.parquet")
+    print(f"v4 midweek training copies: {len(mid)}")
+
 cand.to_parquet("built.parquet")
 print(cand.shape, cand.label.value_counts(normalize=True).round(3).to_dict())

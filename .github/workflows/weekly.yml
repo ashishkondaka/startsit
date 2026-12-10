@@ -5,8 +5,8 @@ on:
     # times are UTC; ET = UTC-5 in winter (UTC-4 during daylight time, so runs land an hour later in ET)
     - cron: "0 15 * * *"    # every day 10am ET: new projections, practice reports, Monday/Thursday game days
     - cron: "0 0 * * 1,2,5" # Sun, Mon, Thu 7pm ET: inactives for the night games
-    - cron: "0 22 * * 5"    # Fri 5pm ET: Friday injury report (game designations)
-    - cron: "0 23 * * 6"    # Sat 6pm ET: Saturday designations and roster moves
+    - cron: "30 23 * * 1-6" # Mon-Sat 6:30pm ET: after each day's practice report (Wed-Fri for Sunday games,
+                            # Mon-Wed for Thursday games, Thu-Sat for Monday games); Fri/Sat carry game designations
     - cron: "45 16 * * 0"   # Sun 11:45am ET: inactives for the 1pm games
     - cron: "15 20 * * 0"   # Sun 3:15pm ET: inactives for the late games
   # rebuild right away when the card-building code changes, so live cards always match it
@@ -40,6 +40,9 @@ jobs:
           cache: pip
           cache-dependency-path: pipeline/requirements.txt
       - run: pip install -r pipeline/requirements.txt
+      - name: Check the injury merge
+        working-directory: pipeline
+        run: python test_injuries.py
       - name: Build projections and player cards
         working-directory: pipeline
         env:

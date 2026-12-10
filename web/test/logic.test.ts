@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
-import { leaguePoints, bestLineup, pickups, startingSlots, startSitMoves, type Player } from "../lib/lineup.ts";
+import { leaguePoints, bestLineup, injuryNote, pickups, startingSlots, startSitMoves, type Player } from "../lib/lineup.ts";
 
 const fx = JSON.parse(readFileSync(new URL("./fixtures/league_ppr_wk14.json", import.meta.url), "utf8"));
 const byId = new Map<string, any>(fx.projections.map((p: any) => [p.id, p]));
@@ -53,4 +53,19 @@ for (const r of recs) {
 const locked = new Map([[0, roster.find((p: Player) => p.id === fx.my_starters[0])!]]);
 const withLock = bestLineup(slots, roster, locked);
 assert.equal(withLock.lineup[0].player?.id, fx.my_starters[0]);
+
+// 6. injuries: a Doubtful starter is replaced, a Questionable one stays but is flagged until the final report
+const topStarter = best.lineup.find((s) => s.player && ["RB", "WR", "TE"].includes(s.player.pos))!.player!;
+const doubtful = roster.map((p: Player) => (p.id === topStarter.id ? { ...p, injury: "Doubtful" } : p));
+assert.ok(!bestLineup(slots, doubtful).lineup.some((s) => s.player?.id === topStarter.id), "Doubtful player must not be suggested");
+const questionable = roster.map((p: Player) => (p.id === topStarter.id ? { ...p, injury: "Questionable" } : p));
+assert.ok(bestLineup(slots, questionable).lineup.some((s) => s.player?.id === topStarter.id), "Questionable player stays in");
+assert.deepEqual(injuryNote({ ...topStarter, injury: "Questionable", injuryFinal: false, reportDue: "Friday" }),
+  { text: "Questionable, final report due Friday", warn: true });
+assert.deepEqual(injuryNote({ ...topStarter, injury: "Questionable", injuryFinal: true }), { text: "Questionable on final report", warn: true });
+assert.equal(injuryNote({ ...topStarter, injury: null }), null);
+const fasDoubtful = fas.map((p: Player) => ({ ...p, injury: "Doubtful" }));
+assert.equal(pickups({ slots, roster, reserveIds: new Set(fx.my_reserve), freeAgents: fasDoubtful, locked: new Map(), rosterSize: fx.roster_positions.length }).length, 0,
+  "Doubtful free agents are never suggested");
+
 console.log("\nall checks passed");

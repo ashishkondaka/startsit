@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { getUser } from "@/lib/data";
 import { buildBoard, type Board } from "@/lib/board";
-import type { Pickup, Player, Slot } from "@/lib/lineup";
+import { injuryNote, type Pickup, type Player, type Slot } from "@/lib/lineup";
 
 export const revalidate = 120;
 
@@ -38,6 +38,10 @@ export default async function LeaguePage({ params }: { params: Promise<{ usernam
       {start.length > 0 ? (
         <div className="moves" role="status">
           <b>Start</b> {names(start)}. <b>Sit</b> {sit.length ? names(sit) : "an empty slot"}.
+          {start.some((p) => p.injury === "Questionable") && (
+            <> {names(start.filter((p) => p.injury === "Questionable"))} {start.filter((p) => p.injury === "Questionable").length > 1 ? "are" : "is"} questionable,
+              so check the final injury report before kickoff.</>
+          )}
         </div>
       ) : (
         <div className="moves none">No lineup changes needed this week.</div>
@@ -146,7 +150,10 @@ function Meta({ p }: { p: Player }) {
   return (
     <span className="meta">
       {p.pos}{p.team ? `, ${p.team}` : ""}{p.opp ? ` vs ${p.opp}` : p.proj === 0 ? ", no game or no projection" : ""}
-      {p.injury && <span className="tag">{p.injury}</span>}
+      {(() => {
+        const n = injuryNote(p);
+        return n && <span className={n.warn ? "tag warn" : "tag"}>{n.text}</span>;
+      })()}
       {p.started && <span className="lock">game started</span>}
     </span>
   );

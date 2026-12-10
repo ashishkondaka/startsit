@@ -29,9 +29,43 @@ def market_lines(x):
     return out
 
 
-def make_text(x, market=True, opportunity=True):
+DAY_STATUS = {"FULL": "Full", "LIMITED": "Limited", "DIDNOT": "DNP", "Full Participation in Practice": "Full",
+              "Limited Participation in Practice": "Limited", "Did Not Participate In Practice": "DNP",
+              "Did Not Participate in Practice": "DNP"}
+WEEKDAY = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+
+
+def practice_line(x):
+    """v4 injury line: game status, whether the report is final, and every practice day so far.
+
+    x.practice_days is a list of {"date": "YYYY-MM-DD", "status": "FULL"|"LIMITED"|"DIDNOT"} (oldest first);
+    x.injury_final says whether the club's final report (the one with game designations) is out. Training rows
+    without that column are final pre-game reports.
+    """
+    days = getattr(x, "practice_days", None)
+    days = [d for d in (list(days) if days is not None and not isinstance(days, float) else []) if d and d.get("status")]
+    final = getattr(x, "injury_final", True)
+    final = True if final is None or (isinstance(final, float) and pd.isna(final)) else bool(final)
+    status = x.report_status if isinstance(x.report_status, str) else None
+    prac = x.practice_status if isinstance(x.practice_status, str) and x.practice_status.strip() else None
+    if not (status or days or prac):
+        return "Injury report: not listed."
+    when = "final" if final else (f"as of {WEEKDAY[pd.Timestamp(days[-1]['date']).dayofweek]}" if days else "midweek")
+    txt = status or ("no game status" if final else "no game status yet")
+    if status and isinstance(x.report_primary_injury, str):
+        txt += f" ({x.report_primary_injury.lower()})"
+    if days:
+        txt += "; practice " + ", ".join(f"{WEEKDAY[pd.Timestamp(d['date']).dayofweek]} {DAY_STATUS.get(d['status'], d['status'])}"
+                                         for d in days)
+    elif prac:
+        txt += f"; practice: {DAY_STATUS.get(prac, prac)}"
+    return f"Injury report ({when}): {txt}."
+
+
+def make_text(x, market=True, opportunity=True, practice=False):
     """market=False gives the v2 card (no outside opinions), whatever columns the row has.
-    opportunity=False also drops the opportunity line: the v1 card."""
+    opportunity=False also drops the opportunity line: the v1 card.
+    practice=True gives the v4 card: the v3 card with practice_line() as its injury line."""
     pos = x.position
     lines = [f"Player: {x.full_name} ({pos}, {x.team}) | {x.season} Week {x.week} | Scoring: PPR, 12-team league"]
     loc = "home" if x.is_home else "away"
@@ -69,7 +103,9 @@ def make_text(x, market=True, opportunity=True):
                          f"{f(x.l3_rz_opps)} red-zone plays/g ({f(x.l3_i10_opps)} inside the 10).")
     if market:
         lines += market_lines(x)
-    if isinstance(x.report_status, str):
+    if practice:
+        lines.append(practice_line(x))
+    elif isinstance(x.report_status, str):
         inj_txt = f"Injury report: {x.report_status}"
         if isinstance(x.report_primary_injury, str): inj_txt += f" ({x.report_primary_injury.lower()})"
         if isinstance(x.practice_status, str) and x.practice_status.strip():

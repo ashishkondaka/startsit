@@ -1,5 +1,5 @@
 """Write Unsloth Decision-model files (state / questions / gold) from built.parquet."""
-import json, random
+import json, os, random
 import numpy as np
 import pandas as pd
 
@@ -21,14 +21,18 @@ QUESTIONS = {
 }
 
 
+def tier_of(d):
+    return [0 if (not p or r > CUT[pos]) else (2 if r <= CUT[pos] / 2 else 1)
+            for p, r, pos in zip(d.played, d.pos_rank, d.position)]
+
+
 def state_of(text):
     return "\n".join(l for l in text.split("\n") if not l.startswith("Decision:"))
 
 
 if __name__ == "__main__":
     d = pd.read_parquet("built.parquet")
-    d["tier"] = [0 if (not p or r > CUT[pos]) else (2 if r <= CUT[pos] / 2 else 1)
-                 for p, r, pos in zip(d.played, d.pos_rank, d.position)]
+    d["tier"] = tier_of(d)
     # simple baseline: start the top-N players by recent form at each position that week
     d["form_rank"] = d.groupby(["season", "week", "position"]).form_ppg.rank(ascending=False, method="first")
     d["baseline"] = np.where(d.form_rank <= d.position.map(CUT), "START", "SIT")
@@ -49,6 +53,13 @@ if __name__ == "__main__":
         write("startsit_eval_decision_v2.jsonl", rows(ev.assign(text=ev.text_v2)))
     if "text_v1" in ev:
         write("startsit_eval_decision_v1.jsonl", rows(ev.assign(text=ev.text_v1)))
+    if "text_v4" in ev:   # v4 card (practice days): train file adds the midweek copies build.py wrote
+        mid = pd.read_parquet("built_v4_midweek.parquet") if os.path.exists("built_v4_midweek.parquet") else d.iloc[:0]
+        if len(mid):
+            mid["tier"] = tier_of(mid)
+        write("startsit_train_decision_v4.jsonl", rows(pd.concat([tr, mid]).assign(text=lambda s: s.text_v4)))
+        write("startsit_eval_decision_v4.jsonl", rows(ev.assign(text=ev.text_v4)))
+        print("v4 train", len(tr) + len(mid), f"({len(mid)} midweek copies)", "eval", len(ev))
     small = ev.sample(300, random_state=7)
     write("startsit_eval_small_decision.jsonl", rows(small))
 

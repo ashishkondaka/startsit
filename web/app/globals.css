@@ -92,6 +92,7 @@ h2 { font-size: 30px; margin: 44px 0 14px; }
 .pill.sit { background: var(--clay-soft); color: var(--clay); }
 .pill.none { background: transparent; color: var(--muted); padding-right: 0; }
 .tag { font: 600 12px var(--body); color: var(--clay); margin-left: 6px; }
+.tag.warn { padding: 1px 6px; border-radius: 4px; background: color-mix(in srgb, var(--clay) 14%, transparent); }
 .lock { font: 600 12px var(--body); color: var(--muted); margin-left: 6px; }
 
 /* pickups */

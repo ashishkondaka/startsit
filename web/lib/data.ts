@@ -46,7 +46,7 @@ async function sb<T>(path: string, init: RequestInit & { revalidate?: number } =
 
 export type ProjectionRow = { sleeper_id: string; name: string; position: string; team: string | null; opponent: string | null; injury_status: string | null; stats: Record<string, number> };
 export type PredictionRow = { sleeper_id: string; p_start: number; tier: number | null; predicted_at: string; state_hash: string };
-export type CardRow = { sleeper_id: string; kickoff: string | null; state_hash: string };
+export type CardRow = { sleeper_id: string; kickoff: string | null; state_hash: string; injury_final: boolean | null };
 export type PlayerRow = { sleeper_id: string; name: string; position: string | null; team: string | null; injury_status: string | null; search_rank: number | null };
 
 export const getProjections = (season: number, week: number) =>
@@ -54,7 +54,7 @@ export const getProjections = (season: number, week: number) =>
 export const getPredictions = (season: number, week: number) =>
   sb<PredictionRow>(`predictions?select=sleeper_id,p_start,tier,predicted_at,state_hash&season=eq.${season}&week=eq.${week}`, { revalidate: 60 });
 export const getCards = (season: number, week: number) =>
-  sb<CardRow>(`cards?select=sleeper_id,kickoff,state_hash&season=eq.${season}&week=eq.${week}`);
+  sb<CardRow>(`cards?select=sleeper_id,kickoff,state_hash,injury_final&season=eq.${season}&week=eq.${week}`);
 export const getPlayers = (ids: string[]) =>
   ids.length ? sb<PlayerRow>(`players?select=sleeper_id,name,position,team,injury_status,search_rank&sleeper_id=in.(${ids.map(encodeURIComponent).join(",")})`, { revalidate: 3600 }) : Promise.resolve([]);
 export const getRanks = () =>

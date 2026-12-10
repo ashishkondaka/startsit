@@ -152,8 +152,9 @@ def rebuild(last_wk):
     for script in ("pull.py", "pull_extra.py", "pull_sources.py", "build.py", "export.py", "make_full_eval.py", "gbm.py"):
         run(PY, script, env=env)
     # the same held-out players on the older card, to test models trained before the outside sources were added
-    for v in ("v1", "v2"):
-        run(PY, "make_full_eval.py", f"startsit_eval_decision_{v}.jsonl", f"startsit_eval_full_api_{v}.jsonl", env=env)
+    for v in ("v1", "v2", "v4"):
+        if (ROOT / f"startsit_eval_decision_{v}.jsonl").exists():   # v4 only once pull_practice.py has run
+            run(PY, "make_full_eval.py", f"startsit_eval_decision_{v}.jsonl", f"startsit_eval_full_api_{v}.jsonl", env=env)
     try:
         run(PY, "v3_report.py", env=env, tail=14)
     except Exception as e:
@@ -201,12 +202,12 @@ def training_phase(text):
     return "unknown"
 
 
-def train(through_week):
+def train(through_week, fmt=3):
     cfg = json.loads(TRAIN_CONFIG.read_text())
-    project = f"startsit-v3-{SEASON}w{through_week:02d}-qwen35-9b"
+    project = f"startsit-v{fmt}-{SEASON}w{through_week:02d}-qwen35-9b"
     cfg["project_name"] = project
     # place fresh copies of the data next to the copies Unsloth already knows (its uploads folder), under new names
-    for key, src in (("local_datasets", "startsit_train_decision.jsonl"), ("local_eval_datasets", "startsit_eval_decision.jsonl")):
+    for key, src in (("local_datasets", train_file(fmt)), ("local_eval_datasets", train_file(fmt).replace("_train_", "_eval_"))):
         old = Path(cfg[key][0])
         new = old.parent / f"{uuid.uuid4().hex}_{src}"
         new.write_bytes((ROOT / src).read_bytes())
@@ -278,7 +279,13 @@ def evaluate(model, fmt=3):
 # Earlier models, tested on the same held-out weeks so every version can be compared like for like.
 REFERENCE = {"v1": ("clef-ft:unsloth_Qwen3.5-9B__project-startsittest-qwen35-9b_1796581261", 1),
              "v2": ("clef-ft:unsloth_Qwen3.5-9B__project-startsit-v2-decision-qwen35-9b_1796615512", 2)}
-SOURCES = {1: "nflverse (no opportunity line)", 2: "nflverse", 3: "nflverse, Sleeper, ESPN, FantasyPros (incl. Fantasy Footballers)"}
+SOURCES = {1: "nflverse (no opportunity line)", 2: "nflverse", 3: "nflverse, Sleeper, ESPN, FantasyPros (incl. Fantasy Footballers)",
+           4: "nflverse, Sleeper, ESPN, FantasyPros (incl. Fantasy Footballers), NFL.com daily practice reports"}
+
+
+def train_file(fmt):
+    """Training cards for a card format: v3 is the default file; v4 (practice days) has its own."""
+    return "startsit_train_decision.jsonl" if fmt == 3 else f"startsit_train_decision_v{fmt}.jsonl"
 
 
 def version_of(model):
@@ -289,9 +296,9 @@ def version_of(model):
     return f"{m.group(1)} ({m.group(2)})" if m else model[-30:]
 
 
-def test_and_switch(candidate, state, through_week):
+def test_and_switch(candidate, state, through_week, fmt=3):
     current, cur_fmt = current_model(), current_format()
-    new, old = evaluate(candidate, 3), evaluate(current, cur_fmt)
+    new, old = evaluate(candidate, fmt), evaluate(current, cur_fmt)
     log(f"held-out test, {new['players']} players, {new['test_weeks']}:")
     log(f"      new  {version_of(candidate):<16} accuracy {new['accuracy']:.1%}  AUC {new['auc']:.3f}")
     log(f"  current  {version_of(current):<16} accuracy {old['accuracy']:.1%}  AUC {old['auc']:.3f}")
@@ -309,12 +316,12 @@ def test_and_switch(candidate, state, through_week):
     state["trained_through"] = through_week   # either way, wait for 4 more weeks of data before trying again
     if better:
         set_config("MODEL", candidate)
-        set_config("CARD_FORMAT", "3")
+        set_config("CARD_FORMAT", str(fmt))
         log(f"switched to {candidate}; the website's scores update on the worker's next check")
     else:
         log(f"kept {current}: the new model didn't test at least as well")
     save_state(state)
-    train_cards = sum(1 for _ in open(ROOT / "startsit_train_decision.jsonl"))
+    train_cards = sum(1 for _ in open(ROOT / train_file(fmt)))
     record([{"version": version_of(m), "model": m, "card_format": r["card_format"], "sources": SOURCES[r["card_format"]],
              "train_cards": train_cards if m == candidate else None,
              "trained_through": f"{SEASON} week {through_week}" if m == candidate else None,
@@ -327,6 +334,9 @@ def main():
     ap.add_argument("--now", action="store_true", help="rebuild the data and fine-tune tonight, whatever the schedule says")
     ap.add_argument("--data-only", action="store_true", help="rebuild the data and gradient boosting; no fine-tuning")
     ap.add_argument("--test", metavar="MODEL", help="skip training: test this finished Unsloth model against the current one")
+    ap.add_argument("--format", type=int, choices=(3, 4), default=int(os.environ.get("RETRAIN_FORMAT", "3")),
+                    help="card format to fine-tune and test on: 3 (default) or 4 (adds daily practice reports; "
+                         "needs raw_practice.parquet from pull_practice.py)")
     args = ap.parse_args()
 
     state = load_state()
@@ -343,8 +353,11 @@ def main():
         save_state(state)
     if args.data_only:
         return
+    if args.format != 3 and not (ROOT / train_file(args.format)).exists():
+        raise RuntimeError(f"card format {args.format} asked for, but {train_file(args.format)} is missing "
+                           "(run pull_practice.py, then retrain.py --data-only)")
     if args.test:
-        return test_and_switch(args.test, state, through)
+        return test_and_switch(args.test, state, through, args.format)
     if not (due or args.now):
         log(f"fine-tuning not due yet (current model trained through week {state.get('trained_through')}; "
             f"next once training data reaches week {state.get('trained_through', 0) + RETRAIN_EVERY})")
@@ -360,9 +373,9 @@ def main():
         rebuild(last_wk)
         state["processed_week"] = last_wk
         save_state(state)
-    candidate = train(through)
+    candidate = train(through, args.format)
     log(f"new model: {candidate}")
-    test_and_switch(candidate, state, through)
+    test_and_switch(candidate, state, through, args.format)
 
 
 if __name__ == "__main__":

@@ -75,7 +75,7 @@ def configured_model():
 
 def card_format():
     """Which card text the model was trained on: CARD_FORMAT in config.env (retrain.py sets it to 3 when a model
-    trained on cards with outside opinions takes over). Default 2."""
+    trained on cards with outside opinions takes over, 4 for cards with every practice day). Default 2."""
     if os.environ.get("CARD_FORMAT"):
         return os.environ["CARD_FORMAT"].strip()
     here = os.path.dirname(os.path.abspath(__file__))
@@ -115,8 +115,10 @@ def main():
     # so switching models rescores every upcoming game automatically
     heartbeat("starting")
 
-    v3 = card_format() == "3"
-    params = "?select=season,week,sleeper_id,name,state,state_v3,state_hash,kickoff&order=kickoff.asc"
+    fmt = card_format()
+    text_col = {"3": "state_v3", "4": "state_v4"}.get(fmt)
+    params = (f"?select=season,week,sleeper_id,name,state,state_hash,kickoff{',' + text_col if text_col else ''}"
+              "&order=kickoff.asc")
     if not args.include_started:
         params += f"&kickoff=gt.{datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')}"
     pending = db.req("GET", "pending_cards", params=params + f"&limit={args.limit}") or []
@@ -125,11 +127,11 @@ def main():
         log("nothing to score")
         return
 
-    log(f"{len(pending)} cards to score with model '{model}' (card format {'3' if v3 else '2'})")
+    log(f"{len(pending)} cards to score with model '{model}' (card format {fmt if text_col else '2'})")
     done, t0, batch = 0, time.time(), []
     for c in pending:
         try:
-            p, tier = decide((c.get("state_v3") if v3 else None) or c["state"], model=model, key=unsloth_key)
+            p, tier = decide((c.get(text_col) if text_col else None) or c["state"], model=model, key=unsloth_key)
         except DecisionAPIError as e:
             reason = {0: "Unsloth isn't running or Decision API is off", 401: "Unsloth rejected the API key",
                       409: "another model is loaded in Unsloth"}.get(e.code, str(e))

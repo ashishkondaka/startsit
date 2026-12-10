@@ -64,6 +64,8 @@ export async function buildBoard(leagueId: string, userId: string): Promise<Boar
       tier: pd?.tier ?? null,
       started: c?.kickoff ? Date.parse(c.kickoff) <= now : false,
       rank: rank.get(id) ?? nm?.search_rank ?? null,
+      injuryFinal: c?.injury_final ?? null,
+      reportDue: c?.kickoff ? finalReportDay(c.kickoff) : null,
     };
   };
 
@@ -103,4 +105,12 @@ export async function buildBoard(leagueId: string, userId: string): Promise<Boar
     status,
     hasProjections: projections.length > 0,
   };
+}
+
+/** Weekday a club's final injury report is due: the day before a Thursday game, otherwise two days before. */
+export function finalReportDay(kickoff: string): string {
+  const day = (d: Date) => new Intl.DateTimeFormat("en-US", { weekday: "long", timeZone: "America/New_York" }).format(d);
+  const k = new Date(kickoff);
+  const back = day(k) === "Thursday" ? 1 : 2;
+  return day(new Date(k.getTime() - back * 86400000));
 }

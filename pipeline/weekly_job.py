@@ -18,7 +18,7 @@ import db
 import grade
 import sleeper
 import market
-from cards import build_week_cards, card_state, current_week, load_schedule, state_hash
+from cards import build_week_cards, card_state, current_week, load_schedule, practice_day, state_hash, week_games
 
 TOP_PROJECTED = {"QB": 40, "RB": 90, "WR": 120, "TE": 50}
 DRY = os.environ.get("DRY_RUN") == "1"
@@ -92,6 +92,38 @@ def wanted_players(season, proj_rows):
     return ids
 
 
+NEW_CARD_COLUMNS = ("state_v4", "injury_source", "injury_final")
+
+
+def practice_history(cards, season, week, sched, now=None):
+    """Each card's practice days so far this week, for the v4 card.
+
+    NFL.com's page only shows a club's newest practice report, so every run saves that day's level to the
+    practice_log table (once the day's report is out; see cards.practice_day) and reads the week back.
+    Without the table, each card gets just today's level.
+    """
+    games = week_games(sched, season, week)
+    today = practice_day(games, now)
+    rows = [{"season": season, "week": week, "gsis_id": x.gsis_id, "team": x.team, "day": today[x.team],
+             "status": DAY_CODE.get(x.practice_status, x.practice_status)}
+            for x in cards.itertuples() if x.team in today and isinstance(x.practice_status, str) and x.practice_status.strip()]
+    hist = {}
+    try:
+        if rows and not DRY:
+            db.upsert("practice_log", rows, "season,week,gsis_id,day")
+        for r in db.select("practice_log", f"?season=eq.{season}&week=eq.{week}&select=gsis_id,day,status&order=day.asc"):
+            hist.setdefault(r["gsis_id"], []).append({"date": r["day"], "status": r["status"]})
+    except Exception as e:
+        log(f"practice log unavailable ({str(e)[:120]}); v4 cards get today's practice only")
+        for r in rows:
+            hist.setdefault(r["gsis_id"], []).append({"date": r["day"], "status": r["status"]})
+    return [hist.get(g) for g in cards.gsis_id]
+
+
+DAY_CODE = {"Full Participation in Practice": "FULL", "Limited Participation in Practice": "LIMITED",
+            "Did Not Participate In Practice": "DIDNOT", "Did Not Participate in Practice": "DIDNOT"}
+
+
 def main():
     started = datetime.now(timezone.utc)
     season = week = None
@@ -113,16 +145,22 @@ def main():
         try:
             cards = market.add_live(cards, season, week, proj, load_schedule(season), log=log)
             cards["state_v3"] = [card_state(x) for _, x in cards.iterrows()]
-            cards["state_hash"] = [state_hash(a, b) for a, b in zip(cards.state, cards.state_v3)]
         except Exception as e:
             log(f"outside opinions skipped: {e}")
             cards["state_v3"] = None
+        # v4 cards: the v3 card with every practice day so far and whether the club's final report is out
+        cards["practice_days"] = practice_history(cards, season, week, load_schedule(season))
+        cards["state_v4"] = [card_state(x, practice=True) if isinstance(x.state_v3, str) else None for _, x in cards.iterrows()]
+        cards["state_hash"] = [state_hash(a, b, c) for a, b, c in zip(cards.state, cards.state_v3, cards.state_v4)]
         card_rows = [{
             "season": season, "week": week, "sleeper_id": str(x.sleeper_id), "gsis_id": x.gsis_id, "name": x.full_name,
             "position": x.position, "team": x.team, "opp": x.opp,
             "kickoff": x.kickoff.isoformat() if hasattr(x.kickoff, "isoformat") else None,
             "injury_status": x.report_status if isinstance(x.report_status, str) else None,
             "state": x.state, "state_v3": x.state_v3 if isinstance(x.state_v3, str) else None, "state_hash": x.state_hash, "built_at": started.isoformat(),
+            "state_v4": x.state_v4 if isinstance(x.state_v4, str) else None,
+            "injury_source": x.injury_source if isinstance(x.injury_source, str) else None,
+            "injury_final": bool(x.injury_final),
         } for x in cards.itertuples() if isinstance(x.sleeper_id, str) and x.sleeper_id]
         if DRY:
             log(f"DRY_RUN: would upsert {len(proj)} projections and {len(card_rows)} cards")
@@ -130,7 +168,13 @@ def main():
             return
         db.upsert("players", players, "sleeper_id")
         db.upsert("projections", proj, "season,week,sleeper_id")
-        db.upsert("cards", card_rows, "season,week,sleeper_id")
+        try:
+            db.upsert("cards", card_rows, "season,week,sleeper_id")
+        except RuntimeError as e:  # the injury and v4 columns aren't in the database yet: save the cards without them
+            if not any(c in str(e) for c in NEW_CARD_COLUMNS):
+                raise
+            log(f"cards: new columns missing in Supabase, saving without them ({str(e)[:120]})")
+            db.upsert("cards", [{k: v for k, v in r.items() if k not in NEW_CARD_COLUMNS} for r in card_rows], "season,week,sleeper_id")
         db.insert("job_runs", {**run, "season": season, "week": week, "finished_at": datetime.now(timezone.utc).isoformat(),
                                "ok": True, "cards": len(card_rows), "projections": len(proj)})
         log(f"done: {len(proj)} projections, {len(card_rows)} cards")

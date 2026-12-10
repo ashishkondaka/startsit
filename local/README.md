@@ -52,3 +52,18 @@ That scores this week and next week (with your Unsloth model too, if it is servi
 Run it again whenever injury news changes; the site shows when its scores were made. The first time, run
 `vercel login` once. To try the public version on this Mac: `bash web/hosted/build.sh`, then
 `.venv/bin/python web/hosted/dev.py` and open http://localhost:8790.
+
+## v4 cards: daily practice reports
+
+The v4 card is the v3 card with a fuller injury line: the game status, whether the club's final report is out yet,
+and every practice day so far ("Injury report (final): Questionable (hamstring); practice Wed DNP, Thu Limited, Fri Limited.").
+
+1. Save the NFL.com weekly reports as JSON in `practice_json/` (one file per week; see `pull_practice.py`), then
+   `python pull_practice.py practice_json/` writes `raw_practice.parquet`.
+2. `python retrain.py --data-only` rebuilds the data. With `raw_practice.parquet` present, `build.py` adds the v4 text
+   and midweek training copies, and `export.py` writes `startsit_train_decision_v4.jsonl` and `startsit_eval_decision_v4.jsonl`.
+3. `python retrain.py --now --format 4` fine-tunes on v4 cards and tests against the model in use; it switches
+   `config.env` (MODEL and CARD_FORMAT=4) only if the new model tests at least as well. The nightly run stays on format 3.
+
+The worker scores `state_v4` when CARD_FORMAT is 4, so the Supabase migration in `supabase/migrations/` has to be
+applied and the cloud job running on main before switching.

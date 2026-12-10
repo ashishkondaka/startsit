@@ -3,7 +3,8 @@
   form, usage, opponent defense  nflverse stats through the previous week
   opportunity                    expected PPR from usage and red-zone plays (nflverse ff_opportunity, play-by-play)
   spread and implied team total  nflverse schedule lines for this week
-  injury status and practice     official NFL report if nflverse has this week, else Sleeper's live feed
+  injury status and practice     official NFL report team by team (NFL.com page, then nflverse); Sleeper for
+                                 clubs that haven't filed, and for designations before a club's final report
   teammate news                  key teammates ruled Out or Doubtful
 """
 import hashlib
@@ -15,12 +16,15 @@ import nflreadpy as nfl
 
 from cardtext import make_text
 from extra import EXTRA, add_to_stats
+import nflcom
 import sleeper
 
 SKILL = ["QB", "RB", "WR", "TE"]
 MIN_PPG = {"QB": 12.0, "RB": 7.0, "WR": 7.0, "TE": 5.5}
 USAGE = ["targets", "carries", "attempts", "target_share", "air_yards_share", "offense_pct", "rushing_yards", "passing_yards"] + EXTRA
 OUT_STATUSES = {"Out", "IR", "PUP", "Sus", "NA", "COV"}
+LIST_STATUSES = {"IR", "PUP", "Sus", "NA", "COV"}  # reserve lists: never on the practice report, so they come from Sleeper
+INJ_COLS = ["report_status", "report_primary_injury", "practice_status"]
 ET = ZoneInfo("America/New_York")
 
 
@@ -89,13 +93,114 @@ def load_schedule(season):
     return sched
 
 
-def card_state(x, market=True):
-    """The text the model reads. market=False is the v2 card; True adds outside opinions when the row has them (v3)."""
-    return "\n".join(l for l in make_text(x, market=market).split("\n") if not l.startswith("Decision:"))
+def card_state(x, market=True, practice=False):
+    """The text the model reads. market=False is the v2 card; True adds outside opinions when the row has them (v3);
+    practice=True also gives every practice day and whether the report is final (v4)."""
+    return "\n".join(l for l in make_text(x, market=market, practice=practice).split("\n") if not l.startswith("Decision:"))
+
+
+def practice_day(games, now=None):
+    """{team: date} for clubs whose practice report from that date is the newest one out right now.
+
+    Reports come out late afternoon, so before 4 PM Eastern the newest report is the previous day's. A club
+    practices on the three days before its final report: Wednesday to Friday for a Sunday game, Monday to
+    Wednesday for a Thursday game, Thursday to Saturday for a Monday game. Other days get nothing, so a
+    Saturday run doesn't record Friday's report again as Saturday's.
+    """
+    now = now or datetime.now(timezone.utc)
+    day = (pd.Timestamp(now).tz_convert(ET) - pd.Timedelta(hours=16)).date()
+    out = {}
+    for t, k in zip(games.team, games.kickoff):
+        if pd.isna(k):
+            continue
+        kd = pd.Timestamp(k).tz_convert(ET).date()
+        last = 1 if pd.Timestamp(k).tz_convert(ET).dayofweek == 3 else 2
+        if 0 < (kd - day).days and (kd - day).days - last in (0, 1, 2):
+            out[t] = day.isoformat()
+    return out
 
 
 def state_hash(*texts):
     return hashlib.sha1("\n--\n".join(t for t in texts if t).encode()).hexdigest()[:16]
+
+
+def final_report_teams(games, now=None):
+    """Clubs whose final injury report (the one with game designations) should be out by now.
+
+    A club files its final report on its last practice day: two days before the game, or the day before a
+    Thursday game. Reports come out late afternoon, so the cut-off is 4 PM Eastern that day.
+    """
+    now = now or datetime.now(timezone.utc)
+    g = games.dropna(subset=["kickoff"])
+    k = g.kickoff.dt.tz_convert(ET)
+    days_before = k.dt.dayofweek.eq(3).map({True: 1, False: 2})
+    due = (k.dt.normalize() - pd.to_timedelta(days_before, unit="D")) + pd.Timedelta(hours=16)
+    return set(g.team[due <= now])
+
+
+def official_report(cand, season, week, injuries="auto", log=print):
+    """Official report rows keyed by gsis_id, and {team: source} for every club that has filed this week.
+
+    NFL.com's page comes first because it updates the day a club files; nflverse fills clubs the page
+    doesn't have. A club with no rows in either hasn't filed yet.
+    """
+    frames, sources = [], {}
+    if injuries in ("auto", "nflcom"):
+        try:
+            page = nflcom.report(season, week)
+            key = cand[["gsis_id", "team", "full_name"]].assign(k=cand.full_name.map(nflcom.name_key))
+            m = page.assign(k=page.full_name.map(nflcom.name_key)).merge(key[["gsis_id", "team", "k"]], on=["team", "k"], how="left")
+            skill = m.position.isin(SKILL)
+            missed = m[skill & m.gsis_id.isna()]
+            if len(missed):
+                log(f"injuries: {len(missed)} NFL.com skill players not matched to a roster: "
+                    + ", ".join((missed.full_name + " " + missed.team).head(10)))
+            frames.append(m.dropna(subset=["gsis_id"])[["gsis_id", "team"] + INJ_COLS])
+            sources.update({t: "nfl.com" for t in page.team.unique()})
+        except Exception as e:
+            log(f"injuries: NFL.com page unavailable ({e})")
+    if injuries in ("auto", "nflverse"):
+        try:
+            ij = _pd(nfl.load_injuries([season]))
+            ij = ij[(ij.week == week) & (ij.game_type == "REG") & ~ij.team.isin(sources)]
+            frames.append(ij.drop_duplicates("gsis_id", keep="last")[["gsis_id", "team"] + INJ_COLS])
+            sources.update({t: "nflverse" for t in ij.team.unique()})
+        except Exception as e:  # report not published yet
+            log(f"injuries: nflverse unavailable ({e})")
+    frames = [f for f in frames if len(f)]
+    official = pd.concat(frames) if frames else pd.DataFrame(columns=["gsis_id", "team"] + INJ_COLS)
+    return official.drop_duplicates("gsis_id"), sources
+
+
+def merge_injuries(cand, official, sources, live, final_teams):
+    """Put one injury status, injury and practice level on each candidate, club by club.
+
+    Clubs that have filed use the official report. Before a club's final report, a player without an
+    official designation takes Sleeper's (beat reporters' news reaches Sleeper first); after it, only
+    reserve-list statuses (IR, PUP, suspended) come from Sleeper, since those players are never on the
+    practice report. Clubs that haven't filed use Sleeper for everything, as before.
+    """
+    out = cand.drop(columns=[c for c in INJ_COLS if c in cand], errors="ignore").copy()
+    off = official.drop_duplicates("gsis_id").set_index("gsis_id")
+    lv = live.drop_duplicates("gsis_id").set_index("gsis_id")
+    filed = out.team.isin(set(sources))
+    final = out.team.isin(set(final_teams))
+    for c in INJ_COLS:
+        o = out.gsis_id.map(off[c]) if len(off) else pd.Series(None, index=out.index, dtype=object)
+        l = out.gsis_id.map(lv[c]) if len(lv) else pd.Series(None, index=out.index, dtype=object)
+        out[c] = o.where(filed, l).astype(object)
+        out[c] = out[c].where(out[c].notna(), None)
+    l_status = out.gsis_id.map(lv["report_status"]) if len(lv) else pd.Series(None, index=out.index, dtype=object)
+    l_injury = out.gsis_id.map(lv["report_primary_injury"]) if len(lv) else pd.Series(None, index=out.index, dtype=object)
+    take = filed & out.report_status.isna() & l_status.notna() & (~final | l_status.isin(LIST_STATUSES))
+    out.loc[take, "report_status"] = l_status[take]
+    fill_inj = out.report_status.notna() & out.report_primary_injury.isna() & l_injury.notna()
+    out.loc[fill_inj, "report_primary_injury"] = l_injury[fill_inj]
+    out["injury_source"] = [sources.get(t) if f else ("sleeper" if pd.notna(s) or pd.notna(p) else None)
+                            for t, f, s, p in zip(out.team, filed, out.report_status, out.practice_status)]
+    out.loc[take, "injury_source"] = out.loc[take, "injury_source"] + "+sleeper"
+    out["injury_final"] = filed & final
+    return out
 
 
 def build_week_cards(season, week, sleeper_ids=None, include_relevant=True, injuries="auto", log=print):
@@ -121,29 +226,21 @@ def build_week_cards(season, week, sleeper_ids=None, include_relevant=True, inju
     r["sleeper_id"] = r.sleeper_id.astype("string").str.replace(r"\.0$", "", regex=True)
     cand = r[["gsis_id", "sleeper_id", "full_name", "position", "team"]].merge(form, left_on="gsis_id", right_index=True, how="left")
 
-    inj = pd.DataFrame()
-    if injuries in ("auto", "nflverse"):
+    final_teams = final_report_teams(games)
+    official, sources = official_report(cand, season, week, injuries, log)
+    live = pd.DataFrame(columns=["gsis_id"] + INJ_COLS)
+    if injuries != "nflverse":
         try:
-            ij = _pd(nfl.load_injuries([season]))
-            ij = ij[(ij.week == week) & (ij.game_type == "REG")]
-            if len(ij):
-                if "date_modified" in ij:
-                    ij = ij.sort_values("date_modified")
-                inj = ij.drop_duplicates("gsis_id", keep="last")[["gsis_id", "report_status", "report_primary_injury", "practice_status"]]
-                log(f"injuries: official NFL report for week {week} ({len(inj)} players)")
-        except Exception as e:  # report not published yet
-            log(f"injuries: nflverse unavailable ({e})")
-    if inj.empty and injuries != "nflverse":
-        si = sleeper.injury_table()
-        id_map = cand.dropna(subset=["sleeper_id"]).set_index("sleeper_id").gsis_id
-        si["gsis_id"] = si.sleeper_id.map(id_map).fillna(si.gsis_from_sleeper)
-        inj = si.dropna(subset=["gsis_id"])[["gsis_id", "report_status", "report_primary_injury", "practice_status"]]
-        log("injuries: Sleeper live feed")
-    if not inj.empty:
-        cand = cand.merge(inj.drop_duplicates("gsis_id"), on="gsis_id", how="left")
-    for c in ["report_status", "report_primary_injury", "practice_status"]:
-        if c not in cand:
-            cand[c] = None
+            si = sleeper.injury_table()
+            id_map = cand.dropna(subset=["sleeper_id"]).set_index("sleeper_id").gsis_id
+            si["gsis_id"] = si.sleeper_id.map(id_map).fillna(si.gsis_from_sleeper)
+            live = si.dropna(subset=["gsis_id"])[["gsis_id"] + INJ_COLS]
+        except Exception as e:
+            log(f"injuries: Sleeper feed unavailable ({e})")
+    cand = merge_injuries(cand, official, sources, live, final_teams)
+    by_src = cand.injury_source.value_counts().to_dict()
+    log(f"injuries: {len(sources)} clubs on the official report ({len(final_teams & set(sources))} final); "
+        f"card players by source {by_src}")
 
     cand = cand.merge(games, on="team", how="left").merge(dvp, on=["opp", "position"], how="left")
     cand["season"], cand["week"] = season, week
