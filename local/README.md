@@ -58,8 +58,11 @@ Run it again whenever injury news changes; the site shows when its scores were m
 The v4 card is the v3 card with a fuller injury line: the game status, whether the club's final report is out yet,
 and every practice day so far ("Injury report (final): Questionable (hamstring); practice Wed DNP, Thu Limited, Fri Limited.").
 
-1. Save the NFL.com weekly reports as JSON in `practice_json/` (one file per week; see `pull_practice.py`), then
-   `python pull_practice.py practice_json/` writes `raw_practice.parquet`.
+1. Get the daily practice history into `raw_practice.parquet`. `python pull_practice.py practice_json/` converts
+   saved NFL.com weekly reports (one JSON file per week) and needs no API key. There is no complete public
+   day-by-day history for 2019-2025, so the real source will be Supabase's `practice_log` table, which every
+   evening rebuild fills from 2026 week 14 on. Reading that table in `pull_practice.py` is not built yet; wait
+   until it holds a few weeks before training v4.
 2. `python retrain.py --data-only` rebuilds the data. With `raw_practice.parquet` present, `build.py` adds the v4 text
    and midweek training copies, and `export.py` writes `startsit_train_decision_v4.jsonl` and `startsit_eval_decision_v4.jsonl`.
 3. `python retrain.py --now --format 4` fine-tunes on v4 cards and tests against the model in use; it switches

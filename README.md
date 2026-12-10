@@ -70,10 +70,15 @@ No accounts. Sleeper's public API is read-only, so a username is enough and the 
    - **Pickups:** up to 6 free agents whose addition raises the best lineup by at least 0.5 pts, with the drop
      suggestion, the gain, and a model note ("Model agrees" ≥ 0.50, "Model is skeptical" < 0.35).
    - **Bench / IR** list and **model status** (online if the laptop reported in the last 150 minutes).
+   - **Injury safeguards:** players ruled Out (or on IR, PUP and similar lists) or Doubtful are never suggested
+     as a starter or a pickup. A Questionable starter gets a highlighted tag ("Questionable, final report due
+     Friday", or "Questionable on final report" once the club's last report is out) and a line in the moves
+     summary, so the call is checked again before kickoff.
 
 ### 5.2 Weekly data refresh (cloud)
-GitHub Actions rebuilds projections, player names and model cards daily, before every game window, and whenever
-the card-building code changes; see §8.
+GitHub Actions rebuilds projections, player names and model cards daily, every evening Monday to Saturday after
+that day's injury and practice reports, before every game window, and whenever the card-building code changes;
+see §8.
 
 ### 5.3 Laptop scoring (local)
 A macOS LaunchAgent runs a light check every 15 minutes (`worker/check.sh`: one request to Supabase, one to
@@ -161,6 +166,8 @@ the week. FantasyPros snapshots arrive Thursday or Friday; a snapshot taken afte
 | `cards` | season, week, sleeper_id | gsis_id, kickoff, injury, model-ready `state` text, `state_hash` |
 | `predictions` | season, week, sleeper_id (FK → cards) | `state_hash` scored, model, `p_start` (0–1), `tier` |
 | `cards.state_v3` | | The v3 card text (with outside opinions); the worker sends it when `CARD_FORMAT=3` |
+| `cards.state_v4`, `injury_source`, `injury_final` | | The v4 card text (v3 plus each practice day so far); where the injury line came from (`nfl.com`, `nflverse`, `sleeper`, or `+sleeper` when Sleeper filled a player the report missed); whether the club's final report for the game is out. Only the v4 model would read `state_v4`; v3 ignores it |
+| `practice_log` | season, week, gsis_id, day | Each player's practice level (`FULL`, `LIMITED`, `DIDNOT`) for each report day, saved by every evening rebuild, because NFL.com's page only shows the newest day. This is the daily history v4 will train on |
 | `model_runs` | id | One row per model per held-out test: data, accuracy, AUC, whether it's in use |
 | `job_runs`, `worker_status` | | Audit of cloud runs; laptop heartbeat and last message |
 | `week_grades` | season, week | Players graded, real starters, correct calls by the model and by projections |
@@ -188,17 +195,27 @@ The v3 card adds, before the injury line and only when the source has the player
 Projections: Sleeper 14.2 PPR (WR12 this week); ESPN 13.1 PPR (WR15 this week).
 Expert consensus (FantasyPros): average rank 13.6 among WRs (best 9, worst 22).
 ```
-Three formats exist so every model is always tested and served on the card it was trained on: v1 (no
-opportunity line), v2 (above), v3 (with outside opinions).
-Injury lines use the official NFL report when nflverse has the week, otherwise Sleeper's live status.
-Key teammates ruled Out/Doubtful are listed as team news.
+The v4 card (built, not yet trained or in use) replaces the injury line with the game status, whether the club's
+final report is out, and every practice day so far:
+```
+Injury report (final): Questionable (hamstring); practice Thu DNP, Fri Limited, Sat Limited.
+```
+Four formats exist so every model is always tested and served on the card it was trained on: v1 (no
+opportunity line), v2 (above), v3 (with outside opinions, in production), v4 (with daily practice).
+
+Injury lines are merged club by club (`pipeline/cards.py`, `pipeline/nflcom.py`): the official report from
+NFL.com's weekly page first (it updates the afternoon a club files), then nflverse's injury file for clubs the page
+doesn't have, then Sleeper's live status for clubs that haven't filed yet, or for a player the report missed. One
+club's late filing never blanks out everyone else. Players ruled Out or on a reserve list get no card, and key
+teammates ruled Out/Doubtful are listed as team news. `pipeline/test_injuries.py` covers the merge and runs before
+every cloud job.
 
 ## 8. Operations
 
 ### 8.1 Schedules
 | What | When (ET) | Notes |
 |---|---|---|
-| Cloud job | daily 10:00; Thu/Sun/Mon 19:00 (night-game inactives); Fri 17:00; Sat 18:00; Sun 11:45 and 15:15 (inactives) | `.github/workflows/weekly.yml`; also on every push that changes `pipeline/` or the workflow, and "Run workflow" by hand with an optional week |
+| Cloud job | daily 10:00; Mon–Sat 18:30 (after each day's practice report); Sun/Mon/Thu 19:00 (night-game inactives); Sun 11:45 and 15:15 (inactives) | `.github/workflows/weekly.yml`; also on every push that changes `pipeline/` or the workflow, and "Run workflow" by hand with an optional week |
 | Laptop check | every 15 minutes while the Mac is awake | `~/Library/LaunchAgents/com.startsit.worker.plist` → `worker/check.sh` |
 | Laptop worker | when cards are pending and Unsloth answers, or ~2 h since the last run | `worker/worker.py`, started by the check |
 | Website | on demand | Reads Sleeper live; Supabase data as of the last job/worker run |
@@ -207,6 +224,8 @@ Key teammates ruled Out/Doubtful are listed as team news.
 1. Target week from Sleeper `state/nfl` (or `SEASON`/`WEEK` env).
 2. Pull projections for QB/RB/WR/TE/K/DEF → `projections`.
 3. Pull the player directory → `players` (names, injuries, `search_rank`).
+3a. Read the official injury report (NFL.com page, then nflverse) and Sleeper's live statuses, merged club by club
+   (§7.3). Save today's practice level for every listed player to `practice_log` once the day's report is out.
 4. Choose card players: every rostered player in tracked users' leagues, plus the top projected
    QB 40 / RB 90 / WR 120 / TE 50 (likely pickups).
 5. Build cards from nflverse → `cards`. A changed card gets a new `state_hash`, so it shows up in `pending_cards`.
@@ -235,6 +254,8 @@ Last verified pass: 293 cards in 62 s.
 Hands-off: the cloud job and the laptop check run on their own. The only requirement is that the Mac is awake
 with Unsloth Studio open and the Decision API serving (no Chat model loaded; 409 means one is). Cards built
 while the Mac sleeps are scored within 15 minutes of it waking.
+- Practice reports are picked up by the 18:30 rebuild each evening, so a Wednesday "limited" or a Friday
+  "Questionable" shows on the cards that night without anything run by hand.
 - Optional, for breaking news between runs: **Actions → weekly → Run workflow**; the laptop picks the new cards up
   on its next check.
 - `bash install.sh run` scores immediately (including games already under way); `bash install.sh status` shows
@@ -444,6 +465,7 @@ in season.
 | Greedy lineup fill | Could miss an optimum with exotic slot rules | Fine for standard/superflex; tests cover a real league |
 | Model scores QB/RB/WR/TE only | No K/DEF confidence | Projections drive K/DEF streaming |
 | ~600 held-out players | Small gaps between methods are noise | Weekly grading on the site; rolling 4-week held-out test |
+| No complete public day-by-day practice history for 2019–2025 (NFL.com's past-week pages and nflverse keep only the last practice of each week) | v4 can't be trained on past seasons' daily practice | `practice_log` collects it from 2026 week 14 on; retrain v4 once a few weeks have built up |
 | Local CLI, `publish.py` and the local website don't build v3 cards | v3 gets cards without projection and consensus lines there; accuracy unmeasured | Public site unaffected; fix is roadmap item 1 |
 | Model weights (~19 GB a version) exist only on the Mac | A lost disk means retraining (about 7 hours a version) | Data builders, configs and training settings are in the repo |
 | Season is hard-coded (2026) in `local/pull.py`, `build.py`, `retrain.py` | Retraining stops making progress in a new season | Bump the season each August |
@@ -453,13 +475,16 @@ in season.
 
 1. Build v3 cards in `local/live.py`, `publish.py` and `web/server.py` (pull Sleeper, ESPN and FantasyPros as
    `pipeline/market.py` does), then measure v3 on them.
-2. Use P(START) as a tie-breaker in the lineup when projections are within ~1 point.
-3. Retest a blend for the worker with gradient boosting that uses the outside sources; the v3 + nflverse-only
+2. Train v4 (daily practice on the card) once `practice_log` holds a few weeks of evening rebuilds: teach
+   `local/pull_practice.py` to read `practice_log` from Supabase, then `retrain.py --now --format 4`. v3 stays in
+   production until v4 tests at least as well (§10.6).
+3. Use P(START) as a tie-breaker in the lineup when projections are within ~1 point.
+4. Retest a blend for the worker with gradient boosting that uses the outside sources; the v3 + nflverse-only
    blend did not beat v3 alone (§10.5).
-4. Per-position and season-to-date accuracy on the site (weekly grading and retraining are in place).
-5. Waiver priority / FAAB hints for multi-week pickups (rest-of-season value).
-6. Notifications when a starter is ruled Out.
-7. Move model serving off the laptop (small GPU host) if league mates rely on it.
+5. Per-position and season-to-date accuracy on the site (weekly grading and retraining are in place).
+6. Waiver priority / FAAB hints for multi-week pickups (rest-of-season value).
+7. Notifications when a starter is ruled Out.
+8. Move model serving off the laptop (small GPU host) if league mates rely on it.
 
 ## 17. Repo layout
 
@@ -467,9 +492,10 @@ in season.
 |---|---|
 | `web/` | Next.js site: `app/` pages, `lib/lineup.ts` (math), `lib/data.ts` (Sleeper + Supabase), `lib/board.ts`, `test/` |
 | `MODELS.md` | Every model version: data, held-out accuracy and AUC (written by the cloud job) |
-| `pipeline/` | Cloud job: `weekly_job.py`, `cards.py`, `cardtext.py`, `extra.py`, `market.py`, `models_md.py`, `grade.py`, `sleeper.py`, `db.py` |
+| `pipeline/` | Cloud job: `weekly_job.py`, `cards.py`, `nflcom.py` (NFL.com injury page), `cardtext.py`, `extra.py`, `market.py`, `models_md.py`, `grade.py`, `sleeper.py`, `db.py`, `test_injuries.py` |
 | `worker/` | Laptop worker: `check.sh` (15-minute check), `worker.py`, `decision_api.py`, `install.sh` |
 | `supabase/schema.sql` | Tables, policies, view, `track_user()` |
+| `supabase/migrations/` | Changes applied to the live database since the first schema (2026-12-10: injury columns, `practice_log`) |
 | `.github/workflows/weekly.yml` | Cloud schedule |
 | `local/` | Training data builders, evaluation, gradient boosting, retraining loop, local CLI and website, training config |
 | `local/models/` | Per version (v2, v3): Unsloth decision config, head config, per-step training metrics, training settings. No weights |
@@ -481,6 +507,7 @@ stay on the Mac (see `.gitignore`).
 ## 18. Testing
 
 - `cd web && npm test` — lineup, moves and pickups against a real week-14 league fixture.
+- `cd pipeline && python test_injuries.py` — the club-by-club injury merge and practice lines (also run by the cloud job).
 - `cd pipeline && DRY_RUN=1 SEASON=2026 WEEK=14 python weekly_job.py` — builds cards without writing.
 - `cd local && bash startsit.sh eval full && bash startsit.sh compare` — model accuracy on held-out weeks.
 - After a deploy: open the site, enter a username, confirm the model status badge and the P(START) column.
