@@ -1,0 +1,33 @@
+{
+  "layout": "clef",
+  "temperature": [
+    0.946340799331665,
+    1.0218980312347412,
+    1.0
+  ],
+  "max_len": 4096,
+  "base_model": "unsloth/Qwen3.5-9B",
+  "load_in_4bit": false,
+  "training": {
+    "base": "unsloth/Qwen3.5-9B",
+    "subfolder": null,
+    "decision_head": "clef (new)",
+    "method": "lora",
+    "objective": "soft_cross_entropy",
+    "dataset": [
+      "d1c8125e76484c4e9adbaf661e67d6ee_startsit_train_decision.jsonl"
+    ],
+    "steps": 1296,
+    "epochs": 1.0,
+    "heldout_decisions": 1146,
+    "heldout_accuracy_base": 0.5,
+    "heldout_accuracy": 0.6902,
+    "heldout_ece_base": 0.1865,
+    "heldout_ece": 0.0373,
+    "seconds": 25081.2,
+    "peak_memory_gb": 27.89,
+    "date": "2026-12-10T03:39:42+00:00"
+  },
+  "fine_tuned": true,
+  "folded_temperature": 0.8781147003173828
+}

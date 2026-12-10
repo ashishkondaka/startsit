@@ -1,0 +1,25 @@
+573 players, weeks 10-13, 225 real STARTs; gbm rows matched: 573; form missing: 0
+
+               ranked acc          95% CI     AUC          95% CI  acc@P>=.5
+baseline            63.9%     59.9%-67.7%   0.687     0.643-0.731          -
+v2                  67.0%     63.2%-70.7%   0.746     0.704-0.786      69.3%
+v3                  70.2%     66.3%-73.8%   0.789     0.750-0.825      71.6%
+gbm                 67.7%     63.7%-71.6%   0.744     0.701-0.785      68.1%
+blend v3+gbm        69.1%     65.1%-72.8%   0.777     0.737-0.814      69.3%
+blend v2+gbm        67.0%     63.0%-70.9%   0.749     0.706-0.789      69.6%
+
+Paired comparisons (ranked calls: McNemar exact; AUC and accuracy difference: paired bootstrap, 10,000 resamples of players)
+  v3 vs v2: acc diff +3.1% (95% CI -0.2% to +6.5%); only-v3-right 53, only-v2-right 35, McNemar p=0.069 | AUC diff +0.043 (95% CI +0.021 to +0.066; P(diff<=0)=0.0001)
+  v3 vs baseline: acc diff +6.3% (95% CI +2.6% to +9.9%); only-v3-right 79, only-baseline-right 43, McNemar p=0.001 | AUC diff +0.101 (95% CI +0.066 to +0.137; P(diff<=0)=0.0000)
+  v2 vs baseline: acc diff +3.1% (95% CI -0.5% to +6.8%); only-v2-right 69, only-baseline-right 51, McNemar p=0.120 | AUC diff +0.059 (95% CI +0.024 to +0.093; P(diff<=0)=0.0002)
+  v3 vs gbm: acc diff +2.4% (95% CI -0.5% to +5.4%); only-v3-right 45, only-gbm-right 31, McNemar p=0.135 | AUC diff +0.045 (95% CI +0.022 to +0.068; P(diff<=0)=0.0001)
+  blend v3+gbm vs v3: acc diff -1.0% (95% CI -3.1% to +1.0%); only-blend v3+gbm-right 15, only-v3-right 21, McNemar p=0.405 | AUC diff -0.012 (95% CI -0.021 to -0.002; P(diff<=0)=0.9924)
+  blend v3+gbm vs blend v2+gbm: acc diff +2.1% (95% CI -0.5% to +4.7%); only-blend v3+gbm-right 34, only-blend v2+gbm-right 22, McNemar p=0.141 | AUC diff +0.028 (95% CI +0.014 to +0.042; P(diff<=0)=0.0000)
+
+  at P>=0.5: v3 71.6% vs v2 69.3%; only-v3-right 38, only-v2-right 25, McNemar p=0.130
+
+By week (ranked accuracy / AUC):
+  wk 10: n=146  v3 71.2% / 0.767   v2 65.8% / 0.703   baseline 63.0% / 0.669
+  wk 11: n=130  v3 70.0% / 0.817   v2 68.5% / 0.783   baseline 62.3% / 0.700
+  wk 12: n=164  v3 71.3% / 0.802   v2 70.1% / 0.795   baseline 65.2% / 0.702
+  wk 13: n=133  v3 67.7% / 0.762   v2 63.2% / 0.691   baseline 64.7% / 0.672
