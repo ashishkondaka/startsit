@@ -6,7 +6,7 @@ needed to get there, and free agents worth picking up. A fine-tuned model that r
 a second opinion on every QB, RB, WR and TE.
 
 - **Live site:** https://startsit-beta.vercel.app
-- **Repo:** `ashishkondaka/startsit` (private)
+- **Repo:** `ashishkondaka/startsit` (public)
 - **Model versions, data and accuracy:** [MODELS.md](MODELS.md) (updates itself after every model test)
 - **Status:** v1 in production for the 2026 season (week 14). Owner: Ashish Kondaka.
 - **Model in production:** fine-tuned **v3** since 2026-12-09 (replaced v2); see §10.5.
