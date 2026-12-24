@@ -94,6 +94,13 @@ export function lineupTotal(lineup: Slot[]): number {
   return Math.round(lineup.reduce((t, s) => t + (s.player && available(s.player) ? s.player.proj : 0), 0) * 100) / 100;
 }
 
+/** Points a free agent would add to this week's best lineup; 0 when he wouldn't start or can't be used. */
+export function lineupGain(slots: string[], active: Player[], locked: Map<number, Player>, fa: Player, baseTotal: number): number {
+  if (!available(fa) || fa.started) return 0;
+  const next = bestLineup(slots, [...active, fa], locked);
+  return Math.max(0, Math.round((next.total - baseTotal) * 100) / 100);
+}
+
 export type Pickup = {
   add: Player;
   drop: Player | null;

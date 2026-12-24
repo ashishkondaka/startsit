@@ -95,6 +95,21 @@ h2 { font-size: 30px; margin: 44px 0 14px; }
 .tag.warn { padding: 1px 6px; border-radius: 4px; background: color-mix(in srgb, var(--clay) 14%, transparent); }
 .lock { font: 600 12px var(--body); color: var(--muted); margin-left: 6px; }
 
+/* lineup / free agents tabs */
+.tabs { display: flex; gap: 26px; margin: 22px 0 0; border-bottom: 2px solid var(--ink); }
+.tabs a { font: 700 24px/1 var(--display); letter-spacing: 0.01em; text-decoration: none; color: var(--muted); padding: 12px 2px 10px; border-bottom: 5px solid transparent; margin-bottom: -2px; }
+.tabs a:hover { color: var(--ink); }
+.tabs a[aria-current] { color: var(--ink); border-bottom-color: var(--turf); }
+
+/* free agents */
+.chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 18px 0 20px; }
+.chips a { font: 600 15px/1 var(--body); text-decoration: none; padding: 12px 16px; border: 2px solid var(--line); border-radius: 99px; color: var(--ink); min-width: 52px; text-align: center; }
+.chips a:hover { border-color: var(--ink); }
+.chips a[aria-current] { background: var(--ink); border-color: var(--ink); color: var(--paper); }
+.board .rank { width: 40px; text-align: right; color: var(--muted); font: 600 14px var(--body); font-variant-numeric: tabular-nums; }
+.board .gain { width: 104px; text-align: right; font: 700 22px var(--display); font-variant-numeric: tabular-nums; color: var(--turf); }
+.board .gain span { color: var(--muted); font-weight: 600; }
+
 /* pickups */
 .pickups { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 14px; }
 .pick { background: var(--flag-soft); border: 2px solid var(--flag); border-radius: 8px; padding: 16px 18px; }
@@ -119,6 +134,10 @@ h2 { font-size: 30px; margin: 44px 0 14px; }
   .board th.model-h, .board td.model { display: none; }
   .m-only { display: block; margin-top: 6px; }
   .board .slot { width: 52px; font-size: 16px; }
+  .board .rank { width: 26px; padding-left: 0; padding-right: 4px; }
+  .board .gain { width: 64px; font-size: 20px; }
+  .board.fa .pts { width: 56px; }
+  .tabs a { font-size: 22px; }
   .cols { grid-template-columns: 1fr; }
   .score { grid-template-columns: 1fr; }
 }

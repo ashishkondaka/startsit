@@ -43,15 +43,11 @@ or Sunday morning, after Friday's injury reports; for Thursday games, before kic
 
 ## The public website (for your league mates)
 
-The public site runs on Vercel and has no model of its own. Your Mac scores every player, and the site just
-reads those scores, so it is fast and free to host.
+The public site (https://startsit-beta.vercel.app) is the Next.js app in `~/Projects/startsit-repo`. It updates
+itself: a cloud job runs daily and around game times, and the Mac worker adds the fine-tuned model's scores.
+`bash startsit.sh publish` is retired and no longer deploys anything. To force a refresh:
 
-    cd ~/Projects/startsit && bash startsit.sh publish
-
-That scores this week and next week (with your Unsloth model too, if it is serving) and redeploys the site.
-Run it again whenever injury news changes; the site shows when its scores were made. The first time, run
-`vercel login` once. To try the public version on this Mac: `bash web/hosted/build.sh`, then
-`.venv/bin/python web/hosted/dev.py` and open http://localhost:8790.
+    cd ~/Projects/startsit-repo && gh workflow run weekly.yml
 
 ## v4 cards: daily practice reports
 

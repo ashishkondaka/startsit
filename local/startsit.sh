@@ -3,7 +3,6 @@
 #
 #   bash startsit.sh              this week's START/SIT calls for your Sleeper team(s)
 #   bash startsit.sh web          the website: sign in with your Sleeper username, see your lineup, press Analyze
-#   bash startsit.sh publish      refresh the scores the public website shows (run it when injury news changes)
 #   bash startsit.sh week 14      a specific week
 #   bash startsit.sh all          every fantasy-relevant player, not just yours
 #   bash startsit.sh compare      gradient boosting vs your Unsloth model vs a blend, on the held-out weeks
@@ -164,15 +163,14 @@ case "$cmd" in
     need_setup
     exec .venv/bin/python web/server.py ;;
   publish)
-    need_setup
-    r="$RANKER"
-    if [ "$r" != "gbm" ] && ! check_api; then say "Publishing with gradient boosting alone."; r=gbm; fi
-    .venv/bin/python publish.py --ranker "$r" --model "$MODEL" "$@" ;;
+    say "This command is retired. The public site (startsit-beta.vercel.app) now updates itself from ~/Projects/startsit-repo."
+    say "To force a refresh:  cd ~/Projects/startsit-repo && gh workflow run weekly.yml"
+    exit 1 ;;
   compare)
     need_setup
     .venv/bin/python compare.py "$@" ;;
   help|-h|--help)
-    sed -n '2,16p' "$0" ;;
+    sed -n '2,15p' "$0" ;;
   *)
     say "Unknown command '$cmd'. Try: bash startsit.sh help"; exit 1 ;;
 esac

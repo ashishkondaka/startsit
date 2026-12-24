@@ -1,7 +1,8 @@
 import Link from "next/link";
 import { getUser } from "@/lib/data";
 import { buildBoard, type Board } from "@/lib/board";
-import { injuryNote, type Pickup, type Player, type Slot } from "@/lib/lineup";
+import { type Pickup, type Player, type Slot } from "@/lib/lineup";
+import { Meta, ModelPill, Problem, Tabs } from "./parts";
 
 export const revalidate = 120;
 
@@ -21,6 +22,7 @@ export default async function LeaguePage({ params }: { params: Promise<{ usernam
       <Link href={`/u/${username}`} className="small">All leagues</Link>
       <h1 style={{ marginTop: 10 }}>{board.league.name.trim()}</h1>
       <p className="small" style={{ margin: "8px 0 0" }}>Week {board.week} plan for {board.teamName}</p>
+      <Tabs base={`/u/${username}/${leagueId}`} active="lineup" />
 
       <div className="score">
         <div className="total" aria-label={`Projected ${board.bestTotal.toFixed(1)} points`}>{board.bestTotal.toFixed(1)}</div>
@@ -135,30 +137,6 @@ function ago(mins: number) {
   return h < 48 ? `${h} h ago` : `${Math.round(h / 24)} days ago`;
 }
 
-function ModelPill({ p }: { p: Player }) {
-  if (p.pStart == null) {
-    return <span className="pill none">{["QB", "RB", "WR", "TE"].includes(p.pos) ? "no call yet" : ""}</span>;
-  }
-  const pct = Math.round(p.pStart * 100);
-  const cls = p.pStart >= 0.5 ? "start" : p.pStart >= 0.38 ? "lean" : "sit";
-  // the number is the chance of a starter-level week, so the word describes that chance (not "sit 33%")
-  const label = p.pStart >= 0.5 ? "Likely" : p.pStart >= 0.38 ? "Toss-up" : "Unlikely";
-  return <span className={`pill ${cls}`} title={`${pct}% chance of a starter-level week`}>{label} {pct}%</span>;
-}
-
-function Meta({ p }: { p: Player }) {
-  return (
-    <span className="meta">
-      {p.pos}{p.team ? `, ${p.team}` : ""}{p.opp ? ` vs ${p.opp}` : p.proj === 0 ? ", no game or no projection" : ""}
-      {(() => {
-        const n = injuryNote(p);
-        return n && <span className={n.warn ? "tag warn" : "tag"}>{n.text}</span>;
-      })()}
-      {p.started && <span className="lock">game started</span>}
-    </span>
-  );
-}
-
 function LineupTable({ slots, changed }: { slots: Slot[]; changed: Set<string> }) {
   return (
     <table className="board">
@@ -217,15 +195,5 @@ function PlainList({ players }: { players: Player[] }) {
         </li>
       ))}
     </ul>
-  );
-}
-
-function Problem({ text, username }: { text: string; username: string }) {
-  return (
-    <main>
-      <h1>Can&rsquo;t show this league</h1>
-      <p className="error">{text}</p>
-      <p><Link href={`/u/${username}`}>Back to your leagues</Link></p>
-    </main>
   );
 }

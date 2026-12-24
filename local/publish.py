@@ -119,13 +119,9 @@ def slim_players():
 
 
 def upload():
-    """Rebuild the folder Vercel serves (page files + scores.json) and deploy it. Needs `vercel login` once."""
-    subprocess.run(["bash", str(ROOT / "web" / "hosted" / "build.sh")], check=True, stdout=subprocess.DEVNULL)
-    r = subprocess.run(["vercel", "deploy", "--prod", "--yes"], cwd=ROOT / "deploy" / "vercel", capture_output=True, text=True)
-    if r.returncode != 0:
-        sys.exit("Couldn't deploy to Vercel:\n" + (r.stderr or r.stdout).strip()[-600:] +
-                 "\nIf it says you aren't logged in, run:  vercel login")
-    return (r.stdout.strip().splitlines() or ["(deployed)"])[-1]
+    """Retired: the public site is now the Next.js app in ~/Projects/startsit-repo and updates itself."""
+    sys.exit("Not deployed: this publish step is retired. The public site updates itself from "
+             "~/Projects/startsit-repo.\nTo force a refresh:  cd ~/Projects/startsit-repo && gh workflow run weekly.yml")
 
 
 def main():

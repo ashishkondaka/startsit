@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
-import { leaguePoints, bestLineup, injuryNote, pickups, startingSlots, startSitMoves, type Player } from "../lib/lineup.ts";
+import { leaguePoints, bestLineup, injuryNote, lineupGain, pickups, startingSlots, startSitMoves, type Player } from "../lib/lineup.ts";
 
 const fx = JSON.parse(readFileSync(new URL("./fixtures/league_ppr_wk14.json", import.meta.url), "utf8"));
 const byId = new Map<string, any>(fx.projections.map((p: any) => [p.id, p]));
@@ -67,5 +67,13 @@ assert.equal(injuryNote({ ...topStarter, injury: null }), null);
 const fasDoubtful = fas.map((p: Player) => ({ ...p, injury: "Doubtful" }));
 assert.equal(pickups({ slots, roster, reserveIds: new Set(fx.my_reserve), freeAgents: fasDoubtful, locked: new Map(), rosterSize: fx.roster_positions.length }).length, 0,
   "Doubtful free agents are never suggested");
+
+// 7. free-agent tab: the gain shown for a free agent matches the pickup recommendation, and is never negative
+for (const r of recs) assert.ok(Math.abs(lineupGain(slots, roster, new Map(), r.add, best.total) - r.gain) < 0.01, `gain for ${r.add.name}`);
+const gains = fas.map((p: Player) => lineupGain(slots, roster, new Map(), p, best.total));
+assert.ok(gains.every((g: number) => g >= 0), "gain is never negative");
+assert.ok(gains.some((g: number) => g === 0), "most free agents would not start");
+assert.equal(lineupGain(slots, roster, new Map(), { ...recs[0].add, injury: "Doubtful" }, best.total), 0, "a Doubtful free agent adds nothing");
+assert.equal(lineupGain(slots, roster, new Map(), { ...recs[0].add, started: true }, best.total), 0, "a free agent whose game started adds nothing");
 
 console.log("\nall checks passed");

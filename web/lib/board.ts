@@ -1,5 +1,5 @@
 import { getCards, getLeague, getLeagueUsers, getPlayers, getPredictions, getProjections, getRanks, getRosters, getState, getStatus, type League } from "./data";
-import { bestLineup, leaguePoints, lineupTotal, pickups, startingSlots, startSitMoves, type Pickup, type Player, type Slot } from "./lineup";
+import { bestLineup, ELIGIBLE, leaguePoints, lineupGain, lineupTotal, pickups, startingSlots, startSitMoves, type Pickup, type Player, type Slot } from "./lineup";
 
 export type Board = {
   league: League;
@@ -15,6 +15,10 @@ export type Board = {
   reserve: Player[];
   pickups: Pickup[];
   alsoConsider: Pickup[];
+  /** Unrostered players this league can start whose game hasn't kicked off, best projection first. */
+  freeAgents: { player: Player; gain: number }[];
+  /** Positions this league's lineup uses, in display order. */
+  positions: string[];
   modelCoverage: { scored: number; eligible: number };
   status: Awaited<ReturnType<typeof getStatus>>;
   hasProjections: boolean;
@@ -89,6 +93,12 @@ export async function buildBoard(leagueId: string, userId: string): Promise<Boar
   const also: Pickup[] = [];
   for (const r of recs) (seen.has(r.add.pos) ? also : (seen.add(r.add.pos), headline)).push(r);
 
+  const startable = new Set(slots.flatMap((s) => ELIGIBLE[s] ?? []));
+  const faBoard = freeAgents
+    .filter((p) => startable.has(p.pos) && !p.started)
+    .map((player) => ({ player, gain: lineupGain(slots, active, locked, player, best.total) }))
+    .sort((a, b) => b.player.proj - a.player.proj);
+
   const owner = users?.find((u) => u.user_id === mine.owner_id);
   const skill = active.filter((p) => ["QB", "RB", "WR", "TE"].includes(p.pos) && p.proj > 0);
   return {
@@ -101,6 +111,8 @@ export async function buildBoard(leagueId: string, userId: string): Promise<Boar
     reserve: roster.filter((p) => reserveIds.has(p.id)),
     pickups: headline.slice(0, 4),
     alsoConsider: also.slice(0, 6),
+    freeAgents: faBoard,
+    positions: ["QB", "RB", "WR", "TE", "K", "DEF"].filter((p) => startable.has(p)),
     modelCoverage: { scored: skill.filter((p) => p.pStart != null).length, eligible: skill.length },
     status,
     hasProjections: projections.length > 0,
