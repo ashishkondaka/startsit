@@ -140,6 +140,8 @@ def main():
                 done += len(batch)
             heartbeat(f"waiting: {reason}", done)
             log(f"stopped after {done}: {reason}")
+            if e.code not in (0, 401):
+                log(f"  Unsloth said: {str(e)[:400]}")   # the exact reply, so a 409 can be told apart
             return
         batch.append({"season": c["season"], "week": c["week"], "sleeper_id": c["sleeper_id"], "state_hash": c["state_hash"],
                       "model": model, "p_start": round(p, 4), "tier": None if tier is None else round(tier, 3),
