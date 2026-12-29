@@ -32,6 +32,14 @@ export type MatchupRow = {
 /** Every team's lineup and points for a week. Sleeper refreshes points during games, so keep this short-lived. */
 export const getMatchups = (leagueId: string, week: number) => sleeper<MatchupRow[]>(`/league/${leagueId}/matchups/${week}`, 60);
 
+/** One game of a playoff bracket. t1/t2 are roster ids once known; *_from says which earlier game feeds the slot. */
+export type BracketGame = {
+  r: number; m: number; t1: number | null; t2: number | null; w: number | null; l: number | null; p?: number;
+  t1_from?: { w?: number; l?: number } | null; t2_from?: { w?: number; l?: number } | null;
+};
+export const getBracket = (leagueId: string, which: "winners" | "losers") =>
+  sleeper<BracketGame[]>(`/league/${leagueId}/${which}_bracket`, 300);
+
 type SleeperProjection = {
   player_id: string; opponent: string | null; team: string | null; stats: Record<string, number> | null;
   player: { first_name?: string; last_name?: string; position?: string; team?: string | null; injury_status?: string | null } | null;

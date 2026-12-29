@@ -101,3 +101,24 @@ console.log("\nall checks passed");
   assert.ok(Math.abs(wr.a.mean - outcome("WR", 15).mean) < 0.3);
   assert.ok(wr.a.p10 > 2.5 && wr.a.p10 < 6.5 && wr.a.p90 > 23 && wr.a.p90 < 29);
 }
+
+// playoff bracket wording, on a real 6-team bracket (round 1 done, semifinals open)
+{
+  const { stageName, nextRound } = await import("../lib/bracket.ts");
+  const wb: any[] = [
+    { m: 1, r: 1, l: 4, w: 10, t1: 4, t2: 10 }, { m: 2, r: 1, l: 9, w: 1, t1: 9, t2: 1 },
+    { m: 3, r: 2, l: null, w: null, t1: 6, t2: 10, t2_from: { w: 1 } }, { m: 4, r: 2, l: null, w: null, t1: 2, t2: 1, t2_from: { w: 2 } },
+    { p: 5, m: 5, r: 2, l: null, w: null, t1: 4, t2: 9, t2_from: { l: 2 }, t1_from: { l: 1 } },
+    { p: 1, m: 6, r: 3, l: null, w: null, t1: null, t2: null, t2_from: { w: 4 }, t1_from: { w: 3 } },
+    { p: 3, m: 7, r: 3, l: null, w: null, t1: null, t2: null, t2_from: { l: 4 }, t1_from: { l: 3 } },
+  ];
+  const name = (id: number) => `T${id}`;
+  assert.equal(stageName(wb[2], wb, true), "Semifinal");
+  assert.equal(stageName(wb[5], wb, true), "Championship");
+  assert.equal(stageName(wb[4], wb, true), "5th-place game");
+  const note = nextRound(wb[2], wb, true, 18, name);
+  console.log("\nbracket:", note);
+  assert.ok(note.includes("Win and you play the winner of T2 vs T1 in the championship"));
+  assert.ok(note.includes("lose and you play the loser of T2 vs T1 in the 3rd-place game"));
+  assert.ok(nextRound(wb[5], wb, true, 19, name).includes("last of the season"));
+}

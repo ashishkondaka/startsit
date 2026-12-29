@@ -25,7 +25,7 @@ export default async function MatchupPage({ params, searchParams }: {
     <main>
       <Link href={`/u/${username}`} className="small">All leagues</Link>
       <h1 style={{ marginTop: 10 }}>{m.league.name.trim()}</h1>
-      <p className="small" style={{ margin: "8px 0 0" }}>Week {m.week} matchup{m.me ? ` for ${m.me.name}` : ""}</p>
+      <p className="small" style={{ margin: "8px 0 0" }}>Week {m.week} matchup{m.me ? ` for ${m.me.name}` : ""}{m.stage ? `. ${m.stage}` : ""}</p>
       <Tabs base={base} active="matchup" />
 
       <nav className="chips" aria-label="Week">

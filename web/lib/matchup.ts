@@ -1,8 +1,9 @@
 import {
-  getCards, getLeague, getLeagueUsers, getMatchups, getPlayers, getProjections, getRosters, getSleeperProjections, getState,
-  getWeekProjections, type League, type MatchupRow, type ProjectionRow, type Roster,
+  getBracket, getCards, getLeague, getLeagueUsers, getMatchups, getPlayers, getProjections, getRosters, getSleeperProjections, getState,
+  getWeekProjections, type BracketGame, type League, type MatchupRow, type ProjectionRow, type Roster,
 } from "./data";
 import { available, bestLineup, leaguePoints, startingSlots, type Player, type Slot } from "./lineup";
+import { nextRound, stageName } from "./bracket";
 import { seedOf, simulate, type SimPlayer, type SimResult } from "./simulate";
 
 const DEF_RE = /^[A-Z]{2,3}$/;
@@ -23,6 +24,8 @@ export type MatchupView = {
   opp: Side | null;
   /** Why there is no opponent to show, when there isn't one. */
   note: string | null;
+  /** Playoff round, when the pairing comes from the bracket: "Championship", "Semifinal", ... */
+  stage: string | null;
   sim: SimResult | null;       // lineups as they are set (or best lineups for a later week)
   simBest: SimResult | null;   // your best lineup against their lineup as set, when that differs
   myBest: Side | null;
@@ -56,7 +59,31 @@ export async function buildMatchup(leagueId: string, userId: string, askWeek?: n
   const rosterOf = (id: number) => rosters.find((r) => r.roster_id === id);
 
   const myRow = rows.find((m) => m.roster_id === mine.roster_id);
-  const oppRow = myRow?.matchup_id != null ? rows.find((m) => m.matchup_id === myRow.matchup_id && m.roster_id !== mine.roster_id) : undefined;
+  let oppRow = myRow?.matchup_id != null ? rows.find((m) => m.matchup_id === myRow.matchup_id && m.roster_id !== mine.roster_id) : undefined;
+
+  // Playoffs: Sleeper leaves matchup_id empty until the round is under way, but the bracket already has the pairing.
+  let stage: string | null = null;
+  let bracketNote: string | null = null;
+  let bracketPairs: [number, number][] = [];
+  if (phase !== "final" && myRow && !oppRow) {
+    const [wb, lb] = await Promise.all([getBracket(leagueId, "winners"), getBracket(leagueId, "losers")]);
+    const brackets: [BracketGame[], boolean][] = [[wb ?? [], true], [lb ?? [], false]];
+    const open = (b: BracketGame[]) => b.filter((g) => g.w == null && typeof g.t1 === "number" && typeof g.t2 === "number");
+    const id = mine.roster_id;
+    for (const [b, winners] of brackets) {
+      const game = open(b).find((g) => g.t1 === id || g.t2 === id);
+      if (!game) continue;
+      const label = stageName(game, b, winners);
+      if (phase === "live") {
+        oppRow = rows.find((m) => m.roster_id === (game.t1 === id ? game.t2 : game.t1));
+        stage = label;
+      } else {
+        bracketNote = nextRound(game, b, winners, week, (rid) => teamName(rosterOf(rid)));
+      }
+      break;
+    }
+    if (phase === "live") bracketPairs = brackets.flatMap(([b]) => open(b).map((g) => [g.t1!, g.t2!] as [number, number]));
+  }
   const oppRoster = oppRow ? rosterOf(oppRow.roster_id) : undefined;
 
   // names for anyone the projections don't cover (past weeks, players on bye, defenses)
@@ -141,7 +168,7 @@ export async function buildMatchup(leagueId: string, userId: string, askWeek?: n
     if (!oppRow) {
       note = phase === "final" ? "You had no opponent that week (a bye, or your season was over)."
         : phase === "ahead"
-          ? `No week ${week} opponent yet. In the playoffs Sleeper sets the pairing once the round before it is final; if this week is your league's final, there is no game after it.`
+          ? (bracketNote ?? `No week ${week} game for your team: its season in this league ends before then.`)
           : "No opponent this week: your team has a bye or its season is over.";
     } else {
       opp = side(oppRow, oppRoster, phase === "ahead" ? best(oppRow, oppRoster) : asSet(oppRow), false);
@@ -164,7 +191,9 @@ export async function buildMatchup(leagueId: string, userId: string, askWeek?: n
   const league_scores: Pairing[] = [];
   for (const m of rows) {
     if (seen.has(m.roster_id)) continue;
-    const other = m.matchup_id != null ? rows.find((x) => x.matchup_id === m.matchup_id && x.roster_id !== m.roster_id) : undefined;
+    const pair = bracketPairs.find((bp) => bp.includes(m.roster_id));
+    const other = m.matchup_id != null ? rows.find((x) => x.matchup_id === m.matchup_id && x.roster_id !== m.roster_id)
+      : pair ? rows.find((x) => x.roster_id === (pair[0] === m.roster_id ? pair[1] : pair[0])) : undefined;
     seen.add(m.roster_id);
     if (other) seen.add(other.roster_id);
     if (!other && m.matchup_id == null && phase !== "final") continue;
@@ -175,5 +204,5 @@ export async function buildMatchup(leagueId: string, userId: string, askWeek?: n
     });
   }
 
-  return { league, week, weeks, phase, me, opp, note, sim, simBest, myBest, league_scores, hasProjections: stored.length > 0 };
+  return { league, week, weeks, phase, me, opp, note, stage, sim, simBest, myBest, league_scores, hasProjections: stored.length > 0 };
 }
