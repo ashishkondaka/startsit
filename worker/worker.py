@@ -118,7 +118,8 @@ def main():
     fmt = card_format()
     text_col = {"3": "state_v3", "4": "state_v4"}.get(fmt)
     params = (f"?select=season,week,sleeper_id,name,state,state_hash,kickoff{',' + text_col if text_col else ''}"
-              "&order=kickoff.asc")
+              # a manual run also re-scores games already played: newest first, so upcoming games never wait behind them
+              + ("&order=kickoff.desc" if args.include_started else "&order=kickoff.asc"))
     if not args.include_started:
         params += f"&kickoff=gt.{datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')}"
     pending = db.req("GET", "pending_cards", params=params + f"&limit={args.limit}") or []
