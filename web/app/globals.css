@@ -129,7 +129,42 @@ h2 { font-size: 30px; margin: 44px 0 14px; }
 .foot { margin-top: 56px; font-size: 14px; color: var(--muted); max-width: 70ch; }
 .error { border-left: 4px solid var(--clay); padding: 10px 16px; background: var(--paper); margin-top: 20px; }
 
+/* matchup */
+.chips .wk { font-weight: 400; color: var(--muted); margin-left: 4px; }
+.chips a[aria-current] .wk { color: var(--line); }
+.versus { display: grid; grid-template-columns: 1fr auto 1fr; gap: 4px 22px; align-items: end; margin: 6px 0 0; }
+.versus .team .who { font: 700 24px/1.1 var(--display); overflow-wrap: anywhere; }
+.versus .team:last-of-type { text-align: right; }
+.versus .you { font: 600 12px var(--body); background: var(--ink); color: var(--paper); border-radius: 99px; padding: 3px 8px; margin-left: 8px; vertical-align: middle; }
+.versus .total { font: 700 clamp(56px, 12vw, 104px)/0.9 var(--display); font-variant-numeric: tabular-nums; letter-spacing: -0.02em; color: var(--muted); margin-top: 6px; }
+.versus .team.ahead .total { color: var(--ink); }
+.versus .vs { font: 700 22px var(--display); color: var(--muted); padding-bottom: 34px; }
+.versus .verdict { grid-column: 1 / -1; font: 700 26px/1.1 var(--display); margin: 10px 0 0; }
+.versus .verdict.up { color: var(--turf); }
+.versus .verdict.down { color: var(--clay); }
+.versus .verdict .small { font: 400 14px var(--body); margin-left: 6px; }
+.simbox .odds { display: grid; grid-template-columns: auto 1fr; gap: 6px 22px; align-items: center; margin-bottom: 18px; }
+.simbox .pct { font: 700 clamp(64px, 13vw, 112px)/0.85 var(--display); font-variant-numeric: tabular-nums; letter-spacing: -0.02em; }
+.simbox .lead { font-size: 18px; max-width: 34ch; }
+.bar { height: 14px; background: var(--clay-soft); border-radius: 99px; overflow: hidden; margin-top: 10px; max-width: 420px; }
+.bar span { display: block; height: 100%; background: var(--turf); }
+.board.ranges td:first-child { font-weight: 600; }
+.board.ranges .pts { font-size: 22px; width: 96px; }
+.simbox .moves { font-size: 16px; }
+.board.h2h .pts { width: 64px; }
+.board.h2h .who { width: 38%; }
+.empty-slot { color: var(--clay); }
+.scores li { align-items: baseline; }
+.scores .pts { font: 700 20px var(--display); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.scores li.mine { background: var(--turf-soft); padding-left: 8px; padding-right: 8px; }
+
 @media (max-width: 640px) {
+  .versus { grid-template-columns: 1fr 1fr; }
+  .versus .vs { display: none; }
+  .board.h2h thead th:nth-child(3), .board.h2h thead th:nth-child(5) { font-size: 0; }
+  .board.h2h td, .board.h2h th { padding-left: 4px; padding-right: 4px; }
+  .board.h2h .who strong { font-size: 15px; }
+  .board.h2h .pts { font-size: 19px; width: 48px; }
   body { font-size: 16px; }
   .board th.model-h, .board td.model { display: none; }
   .m-only { display: block; margin-top: 6px; }

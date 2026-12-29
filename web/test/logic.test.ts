@@ -77,3 +77,27 @@ assert.equal(lineupGain(slots, roster, new Map(), { ...recs[0].add, injury: "Dou
 assert.equal(lineupGain(slots, roster, new Map(), { ...recs[0].add, started: true }, best.total), 0, "a free agent whose game started adds nothing");
 
 console.log("\nall checks passed");
+
+// matchup simulation
+{
+  const { simulate, outcome } = await import("../lib/simulate.ts");
+  const team = (boost: number) => [
+    { pos: "QB", proj: 19 + boost }, { pos: "RB", proj: 15 + boost }, { pos: "RB", proj: 11 }, { pos: "WR", proj: 16 }, { pos: "WR", proj: 12 },
+    { pos: "TE", proj: 9 }, { pos: "WR", proj: 10 }, { pos: "K", proj: 8 }, { pos: "DEF", proj: 7 },
+  ];
+  const even = simulate(team(0), team(0), 20000, 7);
+  const better = simulate(team(4), team(0), 20000, 7);
+  console.log("\nsim: even", even.winA.toFixed(3), "range", even.a.p10, even.a.median, even.a.p90, "| +8 pts", better.winA.toFixed(3));
+  assert.ok(Math.abs(even.winA - 0.5) < 0.02, "equal teams should be a coin flip");
+  assert.ok(better.winA > 0.56 && better.winA < 0.72, "a few points of projection should help, not decide it");
+  assert.deepEqual(simulate(team(0), team(0), 2000, 3), simulate(team(0), team(0), 2000, 3), "same seed, same answer");
+  // a finished game has no uncertainty left
+  const done = simulate([{ pos: "RB", proj: 12, soFar: 20, remaining: 0 }], [{ pos: "RB", proj: 12, soFar: 5, remaining: 0 }], 500, 1);
+  assert.equal(done.winA, 1);
+  assert.equal(done.a.median, 20);
+  // spread check against the fit: a 15-point WR lands near 14.4 with a 10-90 range of roughly 4 to 27
+  const wr = simulate([{ pos: "WR", proj: 15 }], [{ pos: "WR", proj: 15 }], 20000, 5);
+  console.log("sim: WR proj 15 ->", wr.a.p10, wr.a.median, wr.a.p90, "mean", wr.a.mean, "fit", outcome("WR", 15));
+  assert.ok(Math.abs(wr.a.mean - outcome("WR", 15).mean) < 0.3);
+  assert.ok(wr.a.p10 > 2.5 && wr.a.p10 < 6.5 && wr.a.p90 > 23 && wr.a.p90 < 29);
+}

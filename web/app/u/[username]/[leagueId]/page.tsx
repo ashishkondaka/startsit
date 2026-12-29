@@ -2,7 +2,7 @@ import Link from "next/link";
 import { getUser } from "@/lib/data";
 import { buildBoard, type Board } from "@/lib/board";
 import { type Pickup, type Player, type Slot } from "@/lib/lineup";
-import { Meta, ModelPill, Problem, Tabs } from "./parts";
+import { Meta, ModelPill, Problem, Tabs, slotLabel } from "./parts";
 
 export const revalidate = 120;
 
@@ -151,7 +151,7 @@ function LineupTable({ slots, changed }: { slots: Slot[]; changed: Set<string> }
       <tbody>
         {slots.map((s) => (
           <tr key={s.index} className={s.player ? (changed.has(s.player.id) ? "changed" : "") : "empty"}>
-            <td className="slot">{s.slot === "SUPER_FLEX" ? "SFLX" : s.slot === "WRRB_FLEX" ? "W/R" : s.slot === "REC_FLEX" ? "W/T" : s.slot}</td>
+            <td className="slot">{slotLabel(s.slot)}</td>
             <td className="who">
               {s.player ? (<><strong>{s.player.name}</strong><Meta p={s.player} /><span className="m-only"><ModelPill p={s.player} /></span></>) : "Nobody available"}
             </td>

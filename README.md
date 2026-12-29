@@ -75,6 +75,22 @@ No accounts. Sleeper's public API is read-only, so a username is enough and the 
      Friday", or "Questionable on final report" once the club's last report is out) and a line in the moves
      summary, so the call is checked again before kickoff.
 
+### 5.1b Matchup tab
+`/u/<username>/<leagueId>/matchup` shows your head-to-head game for last week, this week and next week
+(`web/lib/matchup.ts`), with the rest of the league's pairings underneath.
+- **Last week:** Sleeper's final score and each side's starters with their points.
+- **This week:** projected totals for the lineups as set in Sleeper, with points already scored counted once
+  games start, plus a simulation.
+- **Next week:** each side's best lineup from today's rosters, using Sleeper's projections for that week, plus a
+  simulation. If Sleeper hasn't set a pairing (playoff rounds, or the season is over), the page says so.
+
+**Simulation** (`web/lib/simulate.ts`): the week is played 20,000 times. Each starter scores around his
+projection with a spread fitted on 27,110 player-weeks (2021 to 2026 week 15) of Sleeper projections against
+actual PPR points; the page reports the win chance and each team's bad, typical and good week (10th, 50th and
+90th percentile). Quarterbacks land under their projection on average, the others close to it. Limits: players
+are treated as independent, kicker and defense spreads are assumed (4.5 and 6.5 points), and the win chances
+have not been checked against real matchup results.
+
 ### 5.2 Weekly data refresh (cloud)
 GitHub Actions rebuilds projections, player names and model cards daily, every evening Monday to Saturday after
 that day's injury and practice reports, before every game window, and whenever the card-building code changes;
@@ -490,7 +506,7 @@ in season.
 
 | Path | What it is |
 |---|---|
-| `web/` | Next.js site: `app/` pages, `lib/lineup.ts` (math), `lib/data.ts` (Sleeper + Supabase), `lib/board.ts`, `test/` |
+| `web/` | Next.js site: `app/` pages (lineup, free agents, matchup), `lib/lineup.ts` (math), `lib/simulate.ts` (matchup simulation), `lib/matchup.ts`, `lib/data.ts` (Sleeper + Supabase), `lib/board.ts`, `test/` |
 | `MODELS.md` | Every model version: data, held-out accuracy and AUC (written by the cloud job) |
 | `pipeline/` | Cloud job: `weekly_job.py`, `cards.py`, `nflcom.py` (NFL.com injury page), `cardtext.py`, `extra.py`, `market.py`, `models_md.py`, `grade.py`, `sleeper.py`, `db.py`, `test_injuries.py` |
 | `worker/` | Laptop worker: `check.sh` (15-minute check), `worker.py`, `decision_api.py`, `install.sh` |

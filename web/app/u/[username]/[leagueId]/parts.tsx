@@ -1,15 +1,18 @@
 import Link from "next/link";
 import { injuryNote, type Player } from "@/lib/lineup";
 
-/** The two views of a league: this week's lineup plan, and every free agent's projection. */
-export function Tabs({ base, active }: { base: string; active: "lineup" | "free-agents" }) {
+/** The views of a league: this week's lineup plan, every free agent's projection, and the head-to-head matchup. */
+export function Tabs({ base, active }: { base: string; active: "lineup" | "free-agents" | "matchup" }) {
   return (
     <nav className="tabs" aria-label="League views">
       <Link href={base} aria-current={active === "lineup" ? "page" : undefined}>Lineup</Link>
       <Link href={`${base}/free-agents`} aria-current={active === "free-agents" ? "page" : undefined}>Free agents</Link>
+      <Link href={`${base}/matchup`} aria-current={active === "matchup" ? "page" : undefined}>Matchup</Link>
     </nav>
   );
 }
+
+export const slotLabel = (s: string) => (s === "SUPER_FLEX" ? "SFLX" : s === "WRRB_FLEX" ? "W/R" : s === "REC_FLEX" ? "W/T" : s);
 
 export function ModelPill({ p }: { p: Player }) {
   if (p.pStart == null) {
