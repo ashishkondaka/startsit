@@ -17,6 +17,7 @@ export type SleeperUser = { user_id: string; username: string; display_name: str
 export type League = {
   league_id: string; name: string; season: string; total_rosters: number; status: string;
   roster_positions: string[]; scoring_settings: Record<string, number>; avatar: string | null;
+  settings?: { playoff_week_start?: number; playoff_round_type?: number } | null;
 };
 export type Roster = { roster_id: number; owner_id: string | null; co_owners: string[] | null; players: string[] | null; starters: string[] | null; reserve: string[] | null; settings: { wins?: number; losses?: number } };
 

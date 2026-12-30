@@ -40,6 +40,7 @@ export default async function MatchupPage({ params, searchParams }: {
         <>
           <Versus me={m.me} opp={m.opp} word={word} phase={m.phase} />
           {m.sim && <Simulation m={m} sim={m.sim} />}
+          {m.sim && <Moves m={m} sim={m.sim} base={base} />}
           {m.phase !== "final" && !m.hasProjections && (
             <p className="empty-state">Projections for week {m.week} aren&rsquo;t in yet, so there is nothing to simulate. They refresh every morning.</p>
           )}
@@ -87,7 +88,7 @@ function Versus({ me, opp, word, phase }: { me: Side; opp: Side; word: string; p
       <TeamScore s={me} win={lead > 0} phase={phase} />
       <div className="vs" aria-hidden="true">vs</div>
       <TeamScore s={opp} win={lead < 0} phase={phase} />
-      <p className={`verdict ${lead > 0 ? "up" : lead < 0 ? "down" : ""}`}>{verdict} <span className="small">{word.toLowerCase()}</span></p>
+      <p className={`verdict ${lead > 0 ? "up" : lead < 0 ? "down" : ""}`}>{verdict}{phase === "ahead" && <span className="small">from today&rsquo;s rosters</span>}</p>
     </section>
   );
 }
@@ -97,14 +98,16 @@ function TeamScore({ s, win, phase }: { s: Side; win: boolean; phase: MatchupVie
     <div className={`team ${win ? "ahead" : ""}`}>
       <div className="who">{s.name}{s.isMe && <span className="you">you</span>}</div>
       <div className="total">{s.total.toFixed(1)}</div>
-      <div className="small">{s.record ? `${s.record} this season` : ""}{phase === "live" && s.soFar > 0 ? `${s.record ? ", " : ""}${s.soFar.toFixed(1)} scored so far` : ""}</div>
+      <div className="small">
+        {s.record ? `${s.record} this season` : ""}{phase === "live" && s.soFar > 0 ? `${s.record ? ", " : ""}${s.soFar.toFixed(1)} scored so far` : ""}
+        {s.carried > 0 ? ` (${s.carried.toFixed(1)} from the first week of this round)` : ""}
+      </div>
     </div>
   );
 }
 
 function Simulation({ m, sim }: { m: MatchupView; sim: SimResult }) {
   const pct = Math.round(sim.winA * 100);
-  const bestPct = m.simBest ? Math.round(m.simBest.winA * 100) : null;
   return (
     <section className="simbox">
       <h2>Simulation</h2>
@@ -125,12 +128,66 @@ function Simulation({ m, sim }: { m: MatchupView; sim: SimResult }) {
         </tbody>
       </table>
       <p className="small">A bad week is the score a team beats nine times in ten; a good week is one it reaches one time in ten.</p>
-      {bestPct != null && m.myBest && (
-        <p className="moves" role="status">
-          With your best lineup instead, your chance is <b>{bestPct}%</b> ({bestPct >= pct ? "+" : ""}{bestPct - pct} points):
-          start {m.myBest.lines.filter((l, i) => l.player && l.player.id !== m.me!.lines[i].player?.id && !m.me!.lines.some((x) => x.player?.id === l.player!.id)).map((l) => l.player!.name).join(", ") || "the same players in different slots"}.
-          The Lineup tab has the details.
+    </section>
+  );
+}
+
+/** Bench swaps and free-agent adds, each with what it does to the projection and to the chance of winning. */
+function Moves({ m, sim, base }: { m: MatchupView; sim: SimResult; base: string }) {
+  const now = Math.round(sim.winA * 100);
+  const bench = m.moves.filter((x) => x.kind === "bench");
+  const adds = m.moves.filter((x) => x.kind === "add");
+  // an add is measured against your best lineup, so that is the chance it has to beat
+  const best = m.simBest ? Math.round(m.simBest.winA * 100) : now;
+  const names = (ps: { name: string }[]) => ps.map((p) => p.name).join(", ");
+  const chance = (from: number, to: number) => (to === from ? <>chance stays about <b>{to}%</b></> : <>chance {from}% to <b>{to}%</b></>);
+  return (
+    <section>
+      <h2>Moves that help</h2>
+      {m.moves.length === 0 ? (
+        <p className="empty-state">
+          {m.phase === "live" ? "Your lineup is already your best one, and no free agent would start for you this week." : "No free agent would start over anyone on your roster that week."}
         </p>
+      ) : (
+        <>
+          {bench.length > 0 && (
+            <>
+              <h3 className="sub">From your bench</h3>
+              <div className="pickups">
+                {bench.map((x, i) => (
+                  <article key={i} className="pick bench">
+                    <div className="gain">+{x.gain.toFixed(1)}<small>pts</small></div>
+                    <p><strong>Start {names(x.start)}</strong>{x.sit.length ? <>, sit {names(x.sit)}</> : null}.</p>
+                    <p className="why">Win {chance(now, Math.round(x.win * 100))}.</p>
+                  </article>
+                ))}
+              </div>
+            </>
+          )}
+          {adds.length > 0 && (
+            <>
+              <h3 className="sub">From free agents</h3>
+              <div className="pickups">
+                {adds.map((x) => (
+                  <article key={x.start[0].id} className="pick">
+                    <div className="gain">+{x.gain.toFixed(1)}<small>pts</small></div>
+                    <p>
+                      <strong>Add {x.start[0].name}</strong> ({x.start[0].pos}{x.start[0].team ? `, ${x.start[0].team}` : ""}, {x.start[0].proj.toFixed(1)} projected)
+                      {x.drop ? <>, drop {x.drop.name}</> : ", no drop needed"}.
+                    </p>
+                    {x.sit.length > 0 && x.sit[0].id !== x.drop?.id && <p className="why">Starts over {x.sit[0].name} ({x.sit[0].proj.toFixed(1)}).</p>}
+                    <p className="why">Win {chance(best, Math.round(x.win * 100))}.</p>
+                    {x.note && <p className="warn">{x.note}.</p>}
+                  </article>
+                ))}
+              </div>
+              <p className="small" style={{ marginTop: 12 }}>
+                Each add is measured on its own against your best lineup{m.simBest ? ` (${best}% chance)` : ""}. Some of these players may still be on
+                waivers. <Link href={`${base}/free-agents`}>See every free agent</Link>.
+              </p>
+            </>
+          )}
+        </>
       )}
     </section>
   );

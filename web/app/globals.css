@@ -130,6 +130,8 @@ h2 { font-size: 30px; margin: 44px 0 14px; }
 .error { border-left: 4px solid var(--clay); padding: 10px 16px; background: var(--paper); margin-top: 20px; }
 
 /* matchup */
+h3.sub { font: 700 20px/1.1 var(--display); color: var(--muted); margin: 18px 0 10px; }
+.pick.bench { background: var(--turf-soft); border-color: var(--turf); }
 .chips .wk { font-weight: 400; color: var(--muted); margin-left: 4px; }
 .chips a[aria-current] .wk { color: var(--line); }
 .versus { display: grid; grid-template-columns: 1fr auto 1fr; gap: 4px 22px; align-items: end; margin: 6px 0 0; }

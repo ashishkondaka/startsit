@@ -122,3 +122,29 @@ console.log("\nall checks passed");
   assert.ok(note.includes("lose and you play the loser of T2 vs T1 in the 3rd-place game"));
   assert.ok(nextRound(wb[5], wb, true, 19, name).includes("last of the season"));
 }
+
+// playoff rounds: the bracket lags a finished week, so the next round is resolved from that week's points
+{
+  const { resolveRound, roundOfWeek, weeksOfRound, stageName } = await import("../lib/bracket.ts");
+  const wb: any[] = [
+    { m: 1, r: 1, l: 4, w: 10, t1: 4, t2: 10 }, { m: 2, r: 1, l: 9, w: 1, t1: 9, t2: 1 },
+    { m: 3, r: 2, l: null, w: null, t1: 6, t2: 10, t2_from: { w: 1 } }, { m: 4, r: 2, l: null, w: null, t1: 2, t2: 1, t2_from: { w: 2 } },
+    { p: 5, m: 5, r: 2, l: null, w: null, t1: 4, t2: 9, t2_from: { l: 2 }, t1_from: { l: 1 } },
+    { p: 1, m: 6, r: 3, l: null, w: null, t1: null, t2: null, t2_from: { w: 4 }, t1_from: { w: 3 } },
+    { p: 3, m: 7, r: 3, l: null, w: null, t1: null, t2: null, t2_from: { l: 4 }, t1_from: { l: 3 } },
+  ];
+  assert.equal(roundOfWeek(17, 15, 0, 3), 3);
+  assert.equal(roundOfWeek(18, 15, 0, 3), null);
+  assert.deepEqual(weeksOfRound(3, 15, 1, 3), [17, 18]);
+  assert.deepEqual(weeksOfRound(2, 15, 2, 3), [17, 18]);
+  const pts: Record<number, number> = { 6: 109.9, 10: 116.4, 2: 120.3, 1: 96.6 };   // last week's scores
+  const byPoints = (_g: any, a: number, b: number) => (pts[a] > pts[b] ? { w: a, l: b } : { w: b, l: a });
+  const r3 = resolveRound(wb, 3, byPoints);
+  const final = r3.find((g: any) => g.game.p === 1)!;
+  console.log("\nbracket round 3:", r3.map((g: any) => `${stageName(g.game, wb, true)}: ${g.t1} vs ${g.t2}${g.provisional ? " (provisional)" : ""}`).join("; "));
+  assert.deepEqual([final.t1, final.t2, final.provisional], [10, 2, true]);
+  assert.deepEqual(r3.find((g: any) => g.game.p === 3) && [r3.find((g: any) => g.game.p === 3)!.t1, r3.find((g: any) => g.game.p === 3)!.t2], [6, 1]);
+  // before last week's games were played, the final's teams are unknown
+  const early = resolveRound(wb, 3, () => null).find((g: any) => g.game.p === 1)!;
+  assert.deepEqual([early.t1, early.t2], [null, null]);
+}

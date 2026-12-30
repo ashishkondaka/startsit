@@ -82,7 +82,13 @@ No accounts. Sleeper's public API is read-only, so a username is enough and the 
 - **This week:** projected totals for the lineups as set in Sleeper, with points already scored counted once
   games start, plus a simulation.
 - **Next week:** each side's best lineup from today's rosters, using Sleeper's projections for that week, plus a
-  simulation. If Sleeper hasn't set a pairing (playoff rounds, or the season is over), the page says so.
+  simulation. If the pairing hangs on a game still to be played, the page says who is waiting on each result.
+- **Moves that help:** bench swaps and up to five free-agent adds (two per position at most) that raise your
+  projection, each with the projected gain and what it does to your win chance.
+- **Playoffs:** Sleeper leaves the weekly pairing empty until a round is under way and updates its bracket a day
+  or two after a round is played. The tab reads the bracket (`web/lib/bracket.ts`), maps rounds to weeks from the
+  league's playoff settings, and settles last round's games from that week's points; a pairing found that way is
+  marked as pending Sleeper's official scores. Two-week rounds carry the first week's points in.
 
 **Simulation** (`web/lib/simulate.ts`): the week is played 20,000 times. Each starter scores around his
 projection with a spread fitted on 27,110 player-weeks (2021 to 2026 week 15) of Sleeper projections against
