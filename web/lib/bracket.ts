@@ -5,7 +5,7 @@ const ordinal = (n: number) => `${n}${n % 100 >= 11 && n % 100 <= 13 ? "th" : ({
 
 /** What a bracket game is called: the title game, a placement game, a semifinal, or just a playoff round. */
 export function stageName(g: BracketGame, bracket: BracketGame[], winners: boolean): string {
-  if (!winners) return g.p ? `Consolation bracket, ${ordinal(g.p)}-place game` : "Consolation bracket";
+  if (!winners) return g.p === 1 ? "Consolation bracket final" : g.p ? `Consolation bracket, ${ordinal(g.p)}-place game` : "Consolation bracket";
   if (g.p === 1) return "Championship";
   if (g.p) return `${ordinal(g.p)}-place game`;
   const feedsFinal = bracket.some((x) => x.p === 1 && (x.t1_from?.w === g.m || x.t2_from?.w === g.m));
